@@ -25,8 +25,9 @@ import (
 //	anthropic — requires credentialsSecretRef; forbids region, baseUrl.
 //	bedrock — requires regions; forbids region, baseUrl; credentialsSecretRef
 //	      optional; inferenceProfiles optional.
-//	chatgpt — no credential: lists the `chatgpt/<id>` entries of LiteLLM's
-//	      model cost map; forbids credentialsSecretRef, region, baseUrl.
+//	chatgpt — no credential: lists the `chatgpt/<id>` entries of the model
+//	      cost map of the LiteLLM at LiteLLMConnection/default's endpoint;
+//	      forbids credentialsSecretRef, region, baseUrl.
 //	elevenlabs — requires credentialsSecretRef; forbids region, baseUrl.
 //	gemini — requires credentialsSecretRef; forbids region, baseUrl.
 //	kubeai — requires baseUrl; forbids credentialsSecretRef, region.

@@ -14,18 +14,20 @@ import (
 
 const providerTypeChatGPT = "chatgpt"
 
-// chatgptCostMapPath is LiteLLM's model cost map, the file a LiteLLM proxy
-// loads at startup unless LITELLM_LOCAL_MODEL_COST_MAP is set. ChatGPT has no
-// model-list API reachable without a user's subscription login, so the
-// models LiteLLM knows under its chatgpt provider are the inventory.
-const chatgptCostMapPath = "/model_prices_and_context_window.json"
+// chatgptCostMapPath is the connected LiteLLM's model cost map as it loaded
+// it (catalog_only drops runtime entries). Public, no key. ChatGPT has no
+// model-list API reachable without a user's subscription login, so the models
+// that LiteLLM knows under its chatgpt provider are the inventory, and each
+// one comes with the capabilities LiteLLM will apply.
+const chatgptCostMapPath = "/public/litellm_model_cost_map?catalog_only=true"
 
 // chatgptMaxBody caps the cost map read. It measured 5.2 MB in 2026-12; the
 // 4 MB cap of the other providers is too small.
 const chatgptMaxBody = 32 << 20
 
-// chatgptProvider lists the cost map's `chatgpt/<id>` entries. No credential:
-// the file is public, and each child runs on the caller's own ChatGPT login.
+// chatgptProvider lists the cost map's `chatgpt/<id>` entries. baseURL is the
+// LiteLLMConnection endpoint, set by the reconciler. No credential: the
+// endpoint is public, and each child runs on the caller's own ChatGPT login.
 type chatgptProvider struct {
 	httpClient *http.Client
 	baseURL    string
@@ -33,6 +35,9 @@ type chatgptProvider struct {
 
 func newChatGPTImpl(ctx context.Context, cfg ProviderConfig) (Provider, error) {
 	_ = ctx
+	if cfg.BaseURL == "" {
+		return nil, fmt.Errorf("chatgpt: no LiteLLM endpoint (LiteLLMConnection/default)")
+	}
 	if cfg.HTTPClient == nil {
 		return nil, errNilHTTPClient
 	}

@@ -12,8 +12,10 @@
 //
 // Pipeline B contract (MDISC-27):
 // - Discovery NEVER imports `internal/litellm`, `internal/connection`,
-// `internal/substitution`. It never calls LiteLLM and is not gated on
-// `LiteLLMConnection/default`.
+// `internal/substitution`. It never calls LiteLLM's authenticated API and is
+// not gated on the connection being Ready. One exception: `type: chatgpt`
+// reads `LiteLLMConnection/default`'s endpoint and GETs LiteLLM's public
+// model cost map, with no key.
 // - Discovery propagates `spec.params` + `spec.info` + `spec.secrets[]`
 // verbatim into every generated child (MDISC-23). The only typed-field
 // overlays are `spec.params.model = "<litellm-provider>/<raw-id or
@@ -508,8 +510,19 @@ func (r *ModelDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		}
 		cfg.VertexCredentials = []byte(key)
 	case providerTypeChatGPT:
-		// No credentials: the provider reads LiteLLM's public model cost map
-		// (CEL forbids credentialsSecretRef/region/baseUrl for this type).
+		// No credentials: the provider reads the public model cost map of the
+		// LiteLLM this operator manages. Only the CR's endpoint is read; the
+		// connection's client and master key stay out of Discovery.
+		var conn litellmv1alpha1.LiteLLMConnection
+		if err := r.Get(ctx, types.NamespacedName{Namespace: md.Namespace, Name: "default"}, &conn); err != nil {
+			if !apierrors.IsNotFound(err) {
+				return ctrl.Result{}, err
+			}
+			res := r.writeReadyAndSource(ctx, &md, "ConnectionNotFound", "chatgpt reads the model cost map of LiteLLMConnection/default, which does not exist")
+			res.RequeueAfter = connection.DefaultRequeueOnRejectedAfter
+			return res, nil
+		}
+		cfg.BaseURL = conn.Spec.Endpoint
 	case providerTypeKubeAI:
 		// kubeai has no credentialsSecretRef per spec §6.3 line 792 (CEL-forbidden).
 	case providerTypeA2A:

@@ -5,9 +5,9 @@
 #   - credentialsSecretRef, region and baseUrl are FORBIDDEN for chatgpt
 #   - refresh.interval >= 1m (MDISC-05 floor)
 #
-# Reconciler call: GET
-# https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json
-# (no credential). One child per `chatgpt/<id>` entry, params.model
+# Reconciler call: GET <LiteLLMConnection/default endpoint>
+# /public/litellm_model_cost_map?catalog_only=true (public, no credential).
+# One child per `chatgpt/<id>` entry, params.model
 # chatgpt/<id>. The children carry no api_key: the caller's ChatGPT login
 # reaches LiteLLM's chatgpt provider through the request.
 #

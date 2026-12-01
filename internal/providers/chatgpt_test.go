@@ -10,9 +10,10 @@ import (
 )
 
 func TestChatGPT_ListsChatGPTEntries(t *testing.T) {
-	var gotPath, gotAuth string
+	var gotPath, gotQuery, gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath = r.URL.Path
+		gotQuery = r.URL.RawQuery
 		gotAuth = r.Header.Get("Authorization")
 		_, _ = w.Write([]byte(`{
 			"sample_spec": {"litellm_provider": "one of https://docs.litellm.ai/docs/providers"},
@@ -37,8 +38,8 @@ func TestChatGPT_ListsChatGPTEntries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List err: %v", err)
 	}
-	if gotPath != "/model_prices_and_context_window.json" {
-		t.Errorf("path = %q; want /model_prices_and_context_window.json", gotPath)
+	if gotPath != "/public/litellm_model_cost_map" || gotQuery != "catalog_only=true" {
+		t.Errorf("request = %s?%s; want /public/litellm_model_cost_map?catalog_only=true", gotPath, gotQuery)
 	}
 	if gotAuth != "" {
 		t.Errorf("Authorization must be unset; got %q", gotAuth)
@@ -66,8 +67,11 @@ func TestChatGPT_ErrorStatus(t *testing.T) {
 	}
 }
 
-func TestChatGPT_NilHTTPClient(t *testing.T) {
-	if _, err := newChatGPTImpl(context.Background(), ProviderConfig{}); err == nil {
-		t.Fatal("want error for nil HTTPClient")
+func TestChatGPT_ConstructorNeedsEndpointAndClient(t *testing.T) {
+	if _, err := newChatGPTImpl(context.Background(), ProviderConfig{HTTPClient: http.DefaultClient}); err == nil {
+		t.Error("want error for empty BaseURL")
+	}
+	if _, err := newChatGPTImpl(context.Background(), ProviderConfig{BaseURL: "http://litellm:4000"}); err == nil {
+		t.Error("want error for nil HTTPClient")
 	}
 }
