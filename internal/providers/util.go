@@ -36,7 +36,7 @@ func drainAndClose(body io.ReadCloser) {
 // - openai: default; users may override via spec.baseUrl for
 // OpenAI-compatible providers (Together, vLLM, Groq, OpenRouter).
 //
-// kubeai has no production default — spec.baseUrl is CEL-required.
+// kubeai and chatgpt have no production default — spec.baseUrl is CEL-required.
 // vertex has none either: its host depends on the location (vertexBaseURL);
 // baseURLFor returns "" and the provider falls back to that.
 // bedrock uses aws-sdk-go-v2's own endpoint resolution; it does not

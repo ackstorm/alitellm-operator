@@ -38,6 +38,7 @@ var Registry = map[string]func(ctx context.Context, cfg ProviderConfig) (Provide
 	"a2a":        newA2A,
 	"anthropic":  newAnthropicImpl,
 	"bedrock":    newBedrock,
+	"chatgpt":    newChatGPTImpl,
 	"elevenlabs": newElevenLabsImpl,
 	"gemini":     newGeminiImpl,
 	"kubeai":     newKubeAI,

@@ -28,7 +28,7 @@ metadata:
     app.kubernetes.io/managed-by: kustomize
 spec:
   # Provider type — governs which provider client is instantiated.
-  # CEL enforces type ∈ {a2a, anthropic, bedrock, elevenlabs, gemini, kubeai, openai, vertex}.
+  # CEL enforces type ∈ {a2a, anthropic, bedrock, chatgpt, elevenlabs, gemini, kubeai, openai, vertex}.
   type: openai
   # Provider credentials — read at reconcile-time from this Secret.
   # ONLY used for the operator's GET /v1/models call; NEVER injected

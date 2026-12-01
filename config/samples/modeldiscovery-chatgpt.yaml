@@ -1,0 +1,36 @@
+# ModelDiscovery sample: ChatGPT (each caller's own ChatGPT subscription)
+#
+# CEL rules exercised:
+#   - spec.type=chatgpt matches the Enum constraint
+#   - credentialsSecretRef, region and baseUrl are FORBIDDEN for chatgpt
+#   - refresh.interval >= 1m (MDISC-05 floor)
+#
+# Reconciler call: GET <LiteLLMConnection/default endpoint>
+# /public/litellm_model_cost_map?catalog_only=true (public, no credential).
+# One child per `chatgpt/<id>` entry, params.model
+# chatgpt/<id>. The children carry no api_key: the caller's ChatGPT login
+# reaches LiteLLM's chatgpt provider through the request.
+#
+# The cost map lists retired and specialised models too; filters.exclude
+# keeps the ones a ChatGPT client offers. disablePrefix keeps the client's own
+# names (gpt-6.2-sol, not chatgpt.gpt-6.2-sol).
+apiVersion: litellm.ackstorm.ai/v1alpha1
+kind: LiteLLMModelDiscovery
+metadata:
+  labels:
+    app.kubernetes.io/name: alitellm-operator
+    app.kubernetes.io/managed-by: kustomize
+  name: chatgpt-models
+  namespace: default
+spec:
+  type: chatgpt
+  disablePrefix: true
+  params:
+    timeout: 300
+  filters:
+    exclude:
+      - "gpt-5\\.[1-5].*"
+      - ".*-law"
+      - ".*rosalind.*"
+  refresh:
+    interval: 1h
