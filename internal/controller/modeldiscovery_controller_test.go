@@ -1265,6 +1265,7 @@ func TestModelDiscovery_Samples_CELAccept(t *testing.T) {
 	cases := []sampleCase{
 		{file: "modeldiscovery-anthropic.yaml"},
 		{file: "modeldiscovery-bedrock.yaml"},
+		{file: "modeldiscovery-chatgpt.yaml"},
 		{file: "modeldiscovery-elevenlabs.yaml"},
 		{file: "modeldiscovery-gemini.yaml"},
 		{file: "modeldiscovery-kubeai.yaml"},

@@ -109,6 +109,7 @@ const (
 	providerTypeGemini     = "gemini"
 	providerTypeOpenAI     = "openai"
 	providerTypeBedrock    = "bedrock"
+	providerTypeChatGPT    = "chatgpt"
 	providerTypeElevenLabs = "elevenlabs"
 	providerTypeKubeAI     = "kubeai"
 	providerTypeA2A        = "a2a"
@@ -506,6 +507,9 @@ func (r *ModelDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 			return res, nil
 		}
 		cfg.VertexCredentials = []byte(key)
+	case providerTypeChatGPT:
+		// No credentials: the provider reads LiteLLM's public model cost map
+		// (CEL forbids credentialsSecretRef/region/baseUrl for this type).
 	case providerTypeKubeAI:
 		// kubeai has no credentialsSecretRef per spec §6.3 line 792 (CEL-forbidden).
 	case providerTypeA2A:

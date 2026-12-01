@@ -98,7 +98,9 @@ spec:
               default a2a1>/<agent name>;\n\t      default prefix a2a.\n\tanthropic
               — requires credentialsSecretRef; forbids region, baseUrl.\n\tbedrock
               — requires regions; forbids region, baseUrl; credentialsSecretRef\n\t
-              \     optional; inferenceProfiles optional.\n\televenlabs — requires
+              \     optional; inferenceProfiles optional.\n\tchatgpt — no credential:
+              lists the `chatgpt/<id>` entries of LiteLLM's\n\t      model cost map;
+              forbids credentialsSecretRef, region, baseUrl.\n\televenlabs — requires
               credentialsSecretRef; forbids region, baseUrl.\n\tgemini — requires
               credentialsSecretRef; forbids region, baseUrl.\n\tkubeai — requires
               baseUrl; forbids credentialsSecretRef, region.\n\topenai — requires
@@ -110,10 +112,10 @@ spec:
               used for cost tracking (default: derived from\nspec.type) — e.g. `openrouter`
               to bill discovered models under OpenRouter's\ncost table without a new
               provider type. See the LitellmProvider field doc.\n\nMDISC-01 enforces
-              spec.type ∈ {a2a, anthropic, bedrock, elevenlabs, gemini, kubeai, openai,
-              vertex}\nat admission via the +kubebuilder:validation:Enum marker. MDISC-04\n(prefix),
-              MDISC-05 (refresh.interval floor), MDISC-15 (credential\nsurface), and
-              MDISC-22/23 (propagation bags) are all schema-side."
+              spec.type ∈ {a2a, anthropic, bedrock, chatgpt, elevenlabs, gemini, kubeai,
+              openai, vertex}\nat admission via the +kubebuilder:validation:Enum marker.
+              MDISC-04\n(prefix), MDISC-05 (refresh.interval floor), MDISC-15 (credential\nsurface),
+              and MDISC-22/23 (propagation bags) are all schema-side."
             properties:
               aliases:
                 description: |-
@@ -494,6 +496,7 @@ spec:
                 - a2a
                 - anthropic
                 - bedrock
+                - chatgpt
                 - elevenlabs
                 - gemini
                 - kubeai
@@ -769,6 +772,9 @@ spec:
         - message: bedrock requires spec.regions and forbids spec.region/spec.baseUrl
           rule: self.spec.type != 'bedrock' || (has(self.spec.regions) && !has(self.spec.region)
             && !has(self.spec.baseUrl))
+        - message: chatgpt forbids spec.credentialsSecretRef/spec.region/spec.baseUrl
+          rule: self.spec.type != 'chatgpt' || (!has(self.spec.credentialsSecretRef)
+            && !has(self.spec.region) && !has(self.spec.baseUrl))
         - message: spec.regions is only allowed with spec.type=bedrock
           rule: '!has(self.spec.regions) || self.spec.type == ''bedrock'''
         - message: spec.inferenceProfiles is only allowed with spec.type=bedrock

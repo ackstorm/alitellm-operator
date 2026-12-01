@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **`LiteLLMModelDiscovery` `type: chatgpt`.** Lists the `chatgpt/<id>`
+  models of LiteLLM's model cost map (the file LiteLLM loads at startup), with
+  no credential, so ChatGPT-subscription models no longer need one
+  `LiteLLMModel` each. Forbids `credentialsSecretRef`, `region` and `baseUrl`.
+  See `docs/user-guide/model-discovery.md`.
+
 ### Changed
 - **`LiteLLMKey.spec.models` is optional.** A key that lists no model can call
   no model: the operator sends `models: ["no-default-models"]`, because

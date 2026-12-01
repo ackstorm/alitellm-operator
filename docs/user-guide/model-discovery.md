@@ -10,7 +10,7 @@ child reconciles into LiteLLM via the `LiteLLMModel` controller
 
 | Field                       | Required        | Notes                                                                                  |
 |-----------------------------|-----------------|----------------------------------------------------------------------------------------|
-| `spec.type`                 | yes             | Enum: `a2a`, `anthropic`, `bedrock`, `elevenlabs`, `gemini`, `kubeai`, `openai`, `vertex`.    |
+| `spec.type`                 | yes             | Enum: `a2a`, `anthropic`, `bedrock`, `chatgpt`, `elevenlabs`, `gemini`, `kubeai`, `openai`, `vertex`.    |
 | `spec.prefix`               | no              | DNS-1123 segment prepended to each child's `metadata.name`. Default: lowercased `spec.type`. |
 | `spec.credentialsSecretRef` | per-provider    | Secret holding upstream API key (operator-side ONLY — never propagated to children).   |
 | `spec.region`               | vertex only     | Vertex location (`eu`, `us`, `global`, `europe-west1`, …). Pattern `^[a-z0-9-]+$`.     |
@@ -33,6 +33,7 @@ child reconciles into LiteLLM via the `LiteLLMModel` controller
 | `a2a`       | none                        | `credentialsSecretRef`, `region`, `baseUrl` | none — lists `LiteLLMA2AAgent` CRs                          |
 | `anthropic` | `credentialsSecretRef`      | `region`, `baseUrl`           | `ANTHROPIC_API_KEY`                                                       |
 | `bedrock`   | `regions`                   | `region`, `baseUrl`           | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (+ optional `AWS_SESSION_TOKEN`) |
+| `chatgpt`   | none                        | `credentialsSecretRef`, `region`, `baseUrl` | none — reads LiteLLM's public model cost map               |
 | `elevenlabs`| `credentialsSecretRef`      | `region`, `baseUrl`           | `ELEVENLABS_API_KEY`                                                      |
 | `gemini`    | `credentialsSecretRef`      | `region`, `baseUrl`           | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`)                                    |
 | `kubeai`    | `baseUrl`                   | `credentialsSecretRef`, `region` | none                                                                   |
@@ -325,6 +326,43 @@ use `filters.include` to narrow. The discovery-time `credentialsSecretRef`
 key is operator-side only — the inference-time key for each child flows via
 `secrets[]` + `params.api_key` (MDISC-15 separation). The LiteLLM proxy must
 run with `STORE_MODEL_IN_DB=True` or each child's `POST /model/new` 500s.
+
+## ChatGPT — each caller's own subscription
+
+`type: chatgpt` needs no credential and forbids `credentialsSecretRef`,
+`region` and `baseUrl`. ChatGPT has no model list reachable without a user's
+login, so the reconciler reads LiteLLM's model cost map,
+`GET https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json`
+(the file a LiteLLM proxy loads at startup unless
+`LITELLM_LOCAL_MODEL_COST_MAP` is set), and generates one child per
+`chatgpt/<id>` entry with `spec.params.model: "chatgpt/<id>"`. LiteLLM takes
+each child's capabilities (context window, vision, reasoning) and its zero
+cost from that same map.
+
+```yaml
+apiVersion: litellm.ackstorm.ai/v1alpha1
+kind: LiteLLMModelDiscovery
+metadata:
+  name: chatgpt
+spec:
+  type: chatgpt
+  disablePrefix: true          # gpt-6.2-sol, the name ChatGPT clients use
+  params:
+    timeout: 300
+  info:
+    access_groups: ["chatgpt"]
+  filters:
+    exclude: [ "gpt-5\\.[1-5].*", ".*-law", ".*rosalind.*" ]
+  refresh:
+    interval: 1h
+```
+
+The children carry no `api_key`: each request must bring the caller's ChatGPT
+login, which LiteLLM's `chatgpt` provider reads from the request. The map
+also lists retired and specialised models; `filters.exclude` keeps the ones
+a ChatGPT client offers. A model added to the map becomes a child at the next
+refresh; LiteLLM knows its capabilities once the proxy reloads the map
+(restart).
 
 ## A2A — registered agents as models
 

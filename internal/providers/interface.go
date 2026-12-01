@@ -39,7 +39,7 @@ type Candidate struct {
 // type-switches on the concrete provider.
 type Provider interface {
 	// Type returns the spec.type enum literal:
-	// "a2a"|"anthropic"|"bedrock"|"elevenlabs"|"gemini"|"kubeai"|"openai"|"vertex".
+	// "a2a"|"anthropic"|"bedrock"|"chatgpt"|"elevenlabs"|"gemini"|"kubeai"|"openai"|"vertex".
 	// The reconciler uses this only for metrics labels — branching on
 	// it is the D-01 anti-pattern this package exists to prevent.
 	Type() string

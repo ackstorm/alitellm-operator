@@ -25,6 +25,8 @@ import (
 //	anthropic — requires credentialsSecretRef; forbids region, baseUrl.
 //	bedrock — requires regions; forbids region, baseUrl; credentialsSecretRef
 //	      optional; inferenceProfiles optional.
+//	chatgpt — no credential: lists the `chatgpt/<id>` entries of LiteLLM's
+//	      model cost map; forbids credentialsSecretRef, region, baseUrl.
 //	elevenlabs — requires credentialsSecretRef; forbids region, baseUrl.
 //	gemini — requires credentialsSecretRef; forbids region, baseUrl.
 //	kubeai — requires baseUrl; forbids credentialsSecretRef, region.
@@ -39,7 +41,7 @@ import (
 // spec.type) — e.g. `openrouter` to bill discovered models under OpenRouter's
 // cost table without a new provider type. See the LitellmProvider field doc.
 //
-// MDISC-01 enforces spec.type ∈ {a2a, anthropic, bedrock, elevenlabs, gemini, kubeai, openai, vertex}
+// MDISC-01 enforces spec.type ∈ {a2a, anthropic, bedrock, chatgpt, elevenlabs, gemini, kubeai, openai, vertex}
 // at admission via the +kubebuilder:validation:Enum marker. MDISC-04
 // (prefix), MDISC-05 (refresh.interval floor), MDISC-15 (credential
 // surface), and MDISC-22/23 (propagation bags) are all schema-side.
@@ -50,7 +52,7 @@ type ModelDiscoverySpec struct {
 	// branching outside the registry is prohibited (CONTEXT.md D-01).
 	//
 	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:Enum=a2a;anthropic;bedrock;elevenlabs;gemini;kubeai;openai;vertex
+	// +kubebuilder:validation:Enum=a2a;anthropic;bedrock;chatgpt;elevenlabs;gemini;kubeai;openai;vertex
 	Type string `json:"type"`
 
 	// LitellmProvider overrides the LiteLLM custom_llm_provider used to build
@@ -623,6 +625,7 @@ type FailedCandidate struct {
 // +kubebuilder:validation:XValidation:rule="self.spec.type != 'a2a' || (!has(self.spec.credentialsSecretRef) && !has(self.spec.region) && !has(self.spec.baseUrl))",message="a2a forbids spec.credentialsSecretRef/spec.region/spec.baseUrl"
 // +kubebuilder:validation:XValidation:rule="self.spec.type != 'anthropic' || (has(self.spec.credentialsSecretRef) && !has(self.spec.region) && !has(self.spec.baseUrl))",message="anthropic requires spec.credentialsSecretRef and forbids spec.region/spec.baseUrl"
 // +kubebuilder:validation:XValidation:rule="self.spec.type != 'bedrock' || (has(self.spec.regions) && !has(self.spec.region) && !has(self.spec.baseUrl))",message="bedrock requires spec.regions and forbids spec.region/spec.baseUrl"
+// +kubebuilder:validation:XValidation:rule="self.spec.type != 'chatgpt' || (!has(self.spec.credentialsSecretRef) && !has(self.spec.region) && !has(self.spec.baseUrl))",message="chatgpt forbids spec.credentialsSecretRef/spec.region/spec.baseUrl"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.regions) || self.spec.type == 'bedrock'",message="spec.regions is only allowed with spec.type=bedrock"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.inferenceProfiles) || self.spec.type == 'bedrock'",message="spec.inferenceProfiles is only allowed with spec.type=bedrock"
 // +kubebuilder:validation:XValidation:rule="self.spec.type != 'elevenlabs' || (has(self.spec.credentialsSecretRef) && !has(self.spec.region) && !has(self.spec.baseUrl))",message="elevenlabs requires spec.credentialsSecretRef and forbids spec.region/spec.baseUrl"

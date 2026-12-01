@@ -33,6 +33,7 @@ func drainAndClose(body io.ReadCloser) {
 // - anthropic: spec.baseUrl is CEL-forbidden — production always uses
 // this default; tests inject via SetTestBaseURL.
 // - gemini: same as anthropic.
+// - chatgpt: same as anthropic; the host of LiteLLM's model cost map.
 // - openai: default; users may override via spec.baseUrl for
 // OpenAI-compatible providers (Together, vLLM, Groq, OpenRouter).
 //
@@ -43,6 +44,7 @@ func drainAndClose(body io.ReadCloser) {
 // flow through this map.
 var defaultBaseURLs = map[string]string{
 	"anthropic":  "https://api.anthropic.com/v1",
+	"chatgpt":    "https://raw.githubusercontent.com/BerriAI/litellm/main",
 	"elevenlabs": "https://api.elevenlabs.io/v1",
 	"gemini":     "https://generativelanguage.googleapis.com/v1beta",
 	"openai":     "https://api.openai.com/v1",
