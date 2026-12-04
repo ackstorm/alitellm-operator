@@ -7,6 +7,7 @@
 package v1alpha1
 
 import (
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -1692,6 +1693,24 @@ func (in *ModelDiscoverySpec) DeepCopyInto(out *ModelDiscoverySpec) {
 		*out = make(map[string]string, len(*in))
 		for key, val := range *in {
 			(*out)[key] = val
+		}
+	}
+	if in.InfoValues != nil {
+		in, out := &in.InfoValues, &out.InfoValues
+		*out = make(map[string]map[string]apiextensionsv1.JSON, len(*in))
+		for key, val := range *in {
+			var outVal map[string]apiextensionsv1.JSON
+			if val == nil {
+				(*out)[key] = nil
+			} else {
+				inVal := (*in)[key]
+				in, out := &inVal, &outVal
+				*out = make(map[string]apiextensionsv1.JSON, len(*in))
+				for key, val := range *in {
+					(*out)[key] = *val.DeepCopy()
+				}
+			}
+			(*out)[key] = outVal
 		}
 	}
 	if in.Secrets != nil {

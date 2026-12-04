@@ -3,8 +3,11 @@
 package providers
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
+
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
 // infoFromModel maps one data[] entry of GET /models onto LiteLLM model_info
@@ -18,15 +21,27 @@ import (
 // tokens at that rate instead of the cost the gateway reports per response
 // (owner decision, 2026-12-04). CEL rejects such keys at admission;
 // isPriceKey drops them here too, in case the installed CRD predates the rule.
-func infoFromModel(m map[string]any, infoFrom map[string]string) map[string]any {
+//
+// infoValues (spec.infoValues) then translates a text value per key, e.g.
+// "language" → "completion" or "yes" → true. A value with no entry is kept.
+func infoFromModel(m map[string]any, infoFrom map[string]string, infoValues map[string]map[string]apiextensionsv1.JSON) map[string]any {
 	info := map[string]any{}
 	for key, path := range infoFrom {
 		if isPriceKey(key) {
 			continue
 		}
-		if v, ok := lookupPath(m, path); ok {
-			info[key] = v
+		v, ok := lookupPath(m, path)
+		if !ok {
+			continue
 		}
+		if s, isText := v.(string); isText {
+			if to, found := infoValues[key][s]; found {
+				if err := json.Unmarshal(to.Raw, &v); err != nil || v == nil {
+					continue
+				}
+			}
+		}
+		info[key] = v
 	}
 	if len(info) == 0 {
 		return nil

@@ -23,6 +23,7 @@ endpoint.
 | `spec.params`               | no              | Pass-through bag propagated VERBATIM into every child's `spec.params`.                 |
 | `spec.info`                 | no              | Pass-through bag propagated into every child's `spec.info`.                            |
 | `spec.infoFrom`             | no (openai, kubeai) | Per-model `spec.info` keys read from each model's `GET /models` entry (`max_input_tokens: context_length`). `spec.info` wins; price keys rejected. |
+| `spec.infoValues`           | no (openai, kubeai) | Translates a text value `infoFrom` read, per key (`mode: {language: completion}`, `"yes": true`). Unlisted values pass as is. |
 | `spec.secrets[]`            | no              | Substitution map propagated into every child's `spec.secrets[]` (NOT resolved here).   |
 | `spec.filters.include`      | no              | RE2 patterns — anchored, include-FIRST. Empty → admit all. Matched against the raw ID, the normalized ID, AND the child name. |
 | `spec.filters.exclude`      | no              | RE2 patterns — applied AFTER include. Same three-form match surface as `include`.      |
@@ -339,6 +340,31 @@ spec:
   `POST /model/new`), so adding `infoFrom` to a Discovery recreates its
   models once.
 - Allowed with `type: openai` and `kubeai` (CEL); at most 32 keys.
+
+#### Translating values — `spec.infoValues`
+
+When a gateway names a value differently from LiteLLM, `spec.infoValues`
+translates it, per `infoFrom` key: gateway value → value to write. The
+target is any JSON, so text such as `"yes"` can become a real boolean (a
+string `"no"` would read as true in LiteLLM's Python).
+
+```yaml
+spec:
+  infoFrom:
+    mode: type
+    supports_vision: features.vision
+  infoValues:
+    mode:
+      language: completion
+      image: image_generation
+    supports_vision:
+      "yes": true
+      "no": false
+```
+
+- Only text values are translated; numbers and the booleans of `[v]` are not.
+- A value with no entry is written as is, so list only the ones that differ.
+- A key that is not in `spec.infoFrom` does nothing. At most 32 keys.
 
 ## ElevenLabs — audio (TTS / STT)
 

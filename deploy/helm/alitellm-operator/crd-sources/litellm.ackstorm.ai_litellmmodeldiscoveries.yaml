@@ -335,6 +335,21 @@ spec:
                     LiteLLM would bill at that rate instead of the provider-reported
                     cost'
                   rule: self.all(k, !k.contains('cost') && !k.contains('pricing'))
+              infoValues:
+                additionalProperties:
+                  additionalProperties:
+                    x-kubernetes-preserve-unknown-fields: true
+                  type: object
+                description: |-
+                  InfoValues translates the text values spec.infoFrom reads, per key:
+                  gateway value → the value written to spec.info, any JSON (e.g.
+                  `mode: {language: completion}` or `supports_vision: {"yes": true}`,
+                  a real boolean). A value with no entry is written as is; numbers and
+                  the booleans of `[v]` are never translated. A key that is not in
+                  spec.infoFrom does nothing (CEL cannot check it: the values are
+                  untyped JSON).
+                maxProperties: 32
+                type: object
               litellmProvider:
                 description: |-
                   LitellmProvider overrides the LiteLLM custom_llm_provider used to build

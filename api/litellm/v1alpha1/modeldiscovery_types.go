@@ -3,6 +3,7 @@
 package v1alpha1
 
 import (
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
@@ -277,6 +278,18 @@ type ModelDiscoverySpec struct {
 	// +kubebuilder:validation:MaxProperties=32
 	// +kubebuilder:validation:XValidation:rule="self.all(k, !k.contains('cost') && !k.contains('pricing'))",message="spec.infoFrom must not set a price key (cost or pricing): LiteLLM would bill at that rate instead of the provider-reported cost"
 	InfoFrom map[string]string `json:"infoFrom,omitempty"`
+
+	// InfoValues translates the text values spec.infoFrom reads, per key:
+	// gateway value → the value written to spec.info, any JSON (e.g.
+	// `mode: {language: completion}` or `supports_vision: {"yes": true}`,
+	// a real boolean). A value with no entry is written as is; numbers and
+	// the booleans of `[v]` are never translated. A key that is not in
+	// spec.infoFrom does nothing (CEL cannot check it: the values are
+	// untyped JSON).
+	//
+	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	InfoValues map[string]map[string]apiextensionsv1.JSON `json:"infoValues,omitempty"`
 
 	// Secrets is the substitution map PROPAGATED verbatim into every
 	// generated child Model's spec.secrets[] (MDISC-23). Discovery does

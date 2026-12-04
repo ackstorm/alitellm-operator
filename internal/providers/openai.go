@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
 // openaiProvider holds the resolved per-CR state for one
@@ -25,7 +27,8 @@ type openaiProvider struct {
 	baseURL    string
 	typeLabel  string // "openai" or "kubeai" — drives Type() and metric labels.
 	httpClient *http.Client
-	infoFrom   map[string]string // spec.infoFrom; nil → no Candidate.Info
+	infoFrom   map[string]string                          // spec.infoFrom; nil → no Candidate.Info
+	infoValues map[string]map[string]apiextensionsv1.JSON // spec.infoValues
 }
 
 // newOpenAIImpl is the real constructor for the "openai" type. It
@@ -49,6 +52,7 @@ func newOpenAIImpl(ctx context.Context, cfg ProviderConfig) (Provider, error) {
 		typeLabel:  "openai",
 		httpClient: cfg.HTTPClient,
 		infoFrom:   cfg.InfoFrom,
+		infoValues: cfg.InfoValues,
 	}, nil
 }
 
@@ -121,7 +125,7 @@ func (p *openaiProvider) List(ctx context.Context) ([]Candidate, error) {
 	candidates := make([]Candidate, 0, len(decoded.Data))
 	for _, m := range decoded.Data {
 		id, _ := m["id"].(string)
-		candidates = append(candidates, Candidate{ID: id, Info: infoFromModel(m, p.infoFrom)})
+		candidates = append(candidates, Candidate{ID: id, Info: infoFromModel(m, p.infoFrom, p.infoValues)})
 	}
 	return candidates, nil
 }
