@@ -15,9 +15,7 @@ import (
 // unnormalized provider string — Discovery uses ID to build
 // spec.params.model = "<litellm-provider>/<ID>" verbatim per MDISC-10.
 // DisplayName is informational (provider-side human label, e.g.
-// "Claude 3.5 Sonnet"). Provider-specific extras (Gemini token limits,
-// Bedrock modalities) flow through spec.info propagation at the
-// Discovery CR level, NOT this struct.
+// "Claude 3.5 Sonnet").
 //
 // ModelID and Params carry per-candidate routing the reconciler cannot
 // derive from spec alone. ModelID, when set, replaces ID in
@@ -26,11 +24,17 @@ import (
 // Params are overlaid onto the child's spec.params unless the user set the
 // same key (e.g. Bedrock aws_region_name = the region the model was found
 // in). Neither field may carry credential material (MDISC-15).
+//
+// Info is per-model metadata the provider read upstream through
+// spec.infoFrom, as LiteLLM model_info keys. The reconciler merges it under
+// the Discovery's spec.info: a key the user set there wins. Never a price key
+// (see infoFromModel).
 type Candidate struct {
 	ID          string
 	DisplayName string
 	ModelID     string
 	Params      map[string]string
+	Info        map[string]any
 }
 
 // Provider is the uniform contract for one upstream model source.
@@ -114,6 +118,11 @@ type ProviderConfig struct {
 	// private_key and project_id; project_id (not secret) reaches the child
 	// as vertex_project, the rest never leaves the provider (MDISC-15).
 	VertexCredentials []byte
+
+	// InfoFrom is spec.infoFrom: LiteLLM model_info key → path into one
+	// data[] entry of GET /models. Read by the OpenAI-compatible providers
+	// (openai, kubeai); CEL forbids it elsewhere.
+	InfoFrom map[string]string
 
 	// HTTPClient is the manager-owned shared *http.Client (per D-02:
 	// 10s total-request Timeout, 30s Transport.IdleConnTimeout — see

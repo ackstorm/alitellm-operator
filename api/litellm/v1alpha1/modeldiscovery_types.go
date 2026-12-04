@@ -247,9 +247,10 @@ type ModelDiscoverySpec struct {
 	Params runtime.RawExtension `json:"params,omitempty"`
 
 	// Info is a pass-through bag of fields propagated VERBATIM into every
-	// generated child Model's spec.info (MDISC-23). The Discovery
-	// reconciler does NOT overlay any field here — the child's own
-	// reconciler handles the model_info.id overlay (D-04 in Phase 3).
+	// generated child Model's spec.info (MDISC-23). Keys read per model
+	// through spec.infoFrom are added under it: a key set here wins. The
+	// child's own reconciler handles the model_info.id overlay (D-04 in
+	// Phase 3).
 	//
 	// Any JSON object is accepted (x-kubernetes-preserve-unknown-fields:
 	// true). Same {{NAME}} substitution semantics as Params apply on the
@@ -258,6 +259,24 @@ type ModelDiscoverySpec struct {
 	// +optional
 	// +kubebuilder:pruning:PreserveUnknownFields
 	Info runtime.RawExtension `json:"info,omitempty"`
+
+	// InfoFrom fills each child's spec.info from that model's own entry in
+	// the provider's GET /models (spec.type openai or kubeai). Each key is a
+	// LiteLLM model_info key; each value is a path into the data[] entry:
+	//   - `a.b.c` copies the value (e.g. max_input_tokens: context_length).
+	//   - `a.b[v]` is true when the list a.b holds v, false when it does not
+	//     (e.g. supports_vision: architecture.input_modalities[image]).
+	// A missing or null field, or an empty list, writes nothing, so LiteLLM's
+	// own cost-map value stands. A key also set in spec.info keeps the
+	// spec.info value. Price keys (any key containing "cost" or "pricing")
+	// are rejected: a price in model_info makes LiteLLM bill tokens at that
+	// rate instead of the cost the provider reports per response. A path
+	// that matches nothing writes nothing.
+	//
+	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	// +kubebuilder:validation:XValidation:rule="self.all(k, !k.contains('cost') && !k.contains('pricing'))",message="spec.infoFrom must not set a price key (cost or pricing): LiteLLM would bill at that rate instead of the provider-reported cost"
+	InfoFrom map[string]string `json:"infoFrom,omitempty"`
 
 	// Secrets is the substitution map PROPAGATED verbatim into every
 	// generated child Model's spec.secrets[] (MDISC-23). Discovery does
@@ -635,6 +654,7 @@ type FailedCandidate struct {
 // +kubebuilder:validation:XValidation:rule="self.spec.type != 'openai' || (has(self.spec.credentialsSecretRef) && !has(self.spec.region))",message="openai requires spec.credentialsSecretRef and forbids spec.region"
 // +kubebuilder:validation:XValidation:rule="self.spec.type != 'vertex' || (has(self.spec.credentialsSecretRef) && has(self.spec.region) && !has(self.spec.baseUrl))",message="vertex requires spec.credentialsSecretRef and spec.region and forbids spec.baseUrl"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.litellmProvider) || self.spec.type == 'openai'",message="spec.litellmProvider override is only allowed with spec.type=openai"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.infoFrom) || self.spec.type in ['openai', 'kubeai']",message="spec.infoFrom is only allowed with spec.type=openai or kubeai"
 // +kubebuilder:validation:XValidation:rule="duration(self.spec.refresh.interval) >= duration('1m')",message="spec.refresh.interval must be >= 1m"
 // +kubebuilder:validation:XValidation:rule="!(has(self.spec.disablePrefix) && self.spec.disablePrefix) || !has(self.spec.prefix)",message="spec.prefix and spec.disablePrefix are mutually exclusive"
 

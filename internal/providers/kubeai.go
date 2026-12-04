@@ -38,5 +38,6 @@ func newKubeAI(ctx context.Context, cfg ProviderConfig) (Provider, error) {
 		baseURL:    cfg.BaseURL,
 		typeLabel:  "kubeai",
 		httpClient: cfg.HTTPClient,
+		infoFrom:   cfg.InfoFrom,
 	}, nil
 }
