@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`LiteLLMModelDiscovery.spec.infoValues`.** Translates a text value that
+  `spec.infoFrom` read, per key, to any JSON: `mode: {language: completion}`
+  for a gateway that names modes its own way, or `"yes": true` to write a
+  real boolean. A value with no entry is written as is.
 - **`LiteLLMModelDiscovery.spec.infoFrom`.** Fills each child's `spec.info`
   from that model's own entry in the provider's `GET /models`, e.g.
   `max_input_tokens: context_length` or

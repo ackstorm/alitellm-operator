@@ -8,6 +8,8 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"testing"
+
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 )
 
 // openrouterModels is a trimmed copy of OpenRouter's GET /models
@@ -122,5 +124,44 @@ func TestOpenAI_InfoFrom_NoPriceKeys(t *testing.T) {
 	}
 	if cands[0].Info["max_input_tokens"] != float64(1048576) {
 		t.Errorf("non-price key dropped: %v", cands[0].Info)
+	}
+}
+
+// TestInfoFromModel_InfoValues: spec.infoValues translates a text value per
+// key, to text or to a real boolean. A value with no entry, and a value that
+// is not text, are written as is.
+func TestInfoFromModel_InfoValues(t *testing.T) {
+	m := map[string]any{
+		"kind":     "language",
+		"features": map[string]any{"vision": "si", "reasoning": "no", "audio": "quizas"},
+		"limits":   map[string]any{"context": float64(131072)},
+	}
+	infoFrom := map[string]string{
+		"mode":                 "kind",
+		"supports_vision":      "features.vision",
+		"supports_reasoning":   "features.reasoning",
+		"supports_audio_input": "features.audio",
+		"max_input_tokens":     "limits.context",
+	}
+	yesNo := map[string]apiextensionsv1.JSON{
+		"si": {Raw: []byte(`true`)},
+		"no": {Raw: []byte(`false`)},
+	}
+	infoValues := map[string]map[string]apiextensionsv1.JSON{
+		"mode":                 {"language": {Raw: []byte(`"completion"`)}},
+		"supports_vision":      yesNo,
+		"supports_reasoning":   yesNo,
+		"supports_audio_input": yesNo,
+		"max_input_tokens":     {"131072": {Raw: []byte(`1`)}},
+	}
+	want := map[string]any{
+		"mode":                 "completion",
+		"supports_vision":      true,
+		"supports_reasoning":   false,
+		"supports_audio_input": "quizas",
+		"max_input_tokens":     float64(131072),
+	}
+	if got := infoFromModel(m, infoFrom, infoValues); !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

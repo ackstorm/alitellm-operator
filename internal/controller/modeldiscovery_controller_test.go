@@ -16,6 +16,7 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -2246,6 +2247,34 @@ func TestModelDiscovery_InfoFrom_CELReject(t *testing.T) {
 				t.Errorf("error should contain %q; got: %v", tc.msg, err)
 			}
 		})
+	}
+}
+
+// TestModelDiscovery_InfoValues_Admitted: the CRD accepts any JSON as a
+// translation (a string and a boolean), and the values round-trip.
+func TestModelDiscovery_InfoValues_Admitted(t *testing.T) {
+	ctx := context.Background()
+	name := "infovalues-ok"
+	ensureNoModelDiscovery(t, ctx, name)
+	t.Cleanup(func() { ensureNoModelDiscovery(t, context.Background(), name) })
+	md := modeldiscoverySampleCR(name, "openai")
+	md.Spec.InfoFrom = map[string]string{"mode": "kind", "supports_vision": "features.vision"}
+	md.Spec.InfoValues = map[string]map[string]apiextensionsv1.JSON{
+		"mode":            {"language": {Raw: []byte(`"completion"`)}},
+		"supports_vision": {"yes": {Raw: []byte(`true`)}},
+	}
+	if err := k8sClient.Create(ctx, md); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	var got litellmv1alpha1.LiteLLMModelDiscovery
+	if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(md), &got); err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if v := string(got.Spec.InfoValues["supports_vision"]["yes"].Raw); v != "true" {
+		t.Errorf("supports_vision.yes: got %s, want true", v)
+	}
+	if v := string(got.Spec.InfoValues["mode"]["language"].Raw); v != `"completion"` {
+		t.Errorf("mode.language: got %s, want \"completion\"", v)
 	}
 }
 

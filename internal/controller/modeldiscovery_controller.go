@@ -436,6 +436,7 @@ func (r *ModelDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		HTTPClient:        r.HTTPClient,
 		InferenceProfiles: md.Spec.InferenceProfiles,
 		InfoFrom:          md.Spec.InfoFrom,
+		InfoValues:        md.Spec.InfoValues,
 	}
 	switch md.Spec.Type {
 	case providerTypeAnthropic:

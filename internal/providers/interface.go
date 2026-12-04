@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	awsv2 "github.com/aws/aws-sdk-go-v2/aws"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -123,6 +124,10 @@ type ProviderConfig struct {
 	// data[] entry of GET /models. Read by the OpenAI-compatible providers
 	// (openai, kubeai); CEL forbids it elsewhere.
 	InfoFrom map[string]string
+
+	// InfoValues is spec.infoValues: per model_info key, a text value read
+	// through InfoFrom → the value to write instead.
+	InfoValues map[string]map[string]apiextensionsv1.JSON
 
 	// HTTPClient is the manager-owned shared *http.Client (per D-02:
 	// 10s total-request Timeout, 30s Transport.IdleConnTimeout — see
