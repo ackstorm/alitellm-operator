@@ -22,6 +22,7 @@ endpoint.
 | `spec.aliases[]`            | no              | Alias rules: `<prefix><child><suffix> → <child>`, optional `include` filter.      |
 | `spec.params`               | no              | Pass-through bag propagated VERBATIM into every child's `spec.params`.                 |
 | `spec.info`                 | no              | Pass-through bag propagated into every child's `spec.info`.                            |
+| `spec.infoFrom`             | no (openai, kubeai) | Per-model `spec.info` keys read from each model's `GET /models` entry (`max_input_tokens: context_length`). `spec.info` wins; price keys rejected. |
 | `spec.secrets[]`            | no              | Substitution map propagated into every child's `spec.secrets[]` (NOT resolved here).   |
 | `spec.filters.include`      | no              | RE2 patterns — anchored, include-FIRST. Empty → admit all. Matched against the raw ID, the normalized ID, AND the child name. |
 | `spec.filters.exclude`      | no              | RE2 patterns — applied AFTER include. Same three-form match surface as `include`.      |
@@ -265,7 +266,11 @@ spec:
 ```
 
 Works for vLLM, Together, Groq, OpenRouter, Anyscale — anything that
-implements OpenAI's `GET /v1/models` + chat-completions. The reconciler
+implements OpenAI's `GET /v1/models` + chat-completions. The Secret key is
+always `OPENAI_API_KEY`, holding **the gateway's** key: do not point the
+Discovery at a Secret whose `OPENAI_API_KEY` is a real OpenAI key, or that key
+is sent to the gateway on every refresh (OpenRouter's `/models` answers 200
+whatever key it gets, so nothing fails). The reconciler
 overlays `api_base: <spec.baseUrl>` into each child's `spec.params`
 (user-supplied `api_base` wins on collision), so LiteLLM routes inference
 to the third-party endpoint instead of `api.openai.com`.
@@ -294,6 +299,46 @@ never recreates them, and LiteLLM applies the new cost table on the next
 request (cost is computed per-request from the live `litellm_params.model`).
 Valid provider names follow `^[a-z0-9_]+$` (e.g. `openrouter`, `together_ai`,
 `groq`, `hosted_vllm`). The field is CEL-restricted to `type: openai`.
+
+### Per-model limits and capabilities — `spec.infoFrom`
+
+`spec.info` is the same for every child. Gateways such as OpenRouter describe
+each model in their `GET /models` (context length, input modalities,
+reasoning, tools); `spec.infoFrom` copies those fields into each child's
+`spec.info`, so LiteLLM and its clients see them even when LiteLLM's cost map
+does not know the model. Each key is a LiteLLM `model_info` key; each value
+is a path into that model's `data[]` entry:
+
+- `a.b.c` copies the value.
+- `a.b[v]` is `true` when the list `a.b` holds `v`, `false` when it does not.
+
+```yaml
+spec:
+  type: openai
+  baseUrl: https://openrouter.ai/api/v1
+  litellmProvider: openrouter
+  infoFrom:
+    max_input_tokens: context_length
+    max_output_tokens: top_provider.max_completion_tokens
+    supports_vision: architecture.input_modalities[image]
+    supports_video_input: architecture.input_modalities[video]
+    supports_audio_input: architecture.input_modalities[audio]
+    supports_pdf_input: architecture.input_modalities[file]
+    supports_reasoning: supported_parameters[reasoning]
+    supports_function_calling: supported_parameters[tools]
+```
+
+- A field that is missing or `null`, an empty list, or a path that matches
+  nothing writes no key, so LiteLLM's own value stands.
+- A key also set in `spec.info` keeps the `spec.info` value.
+- **Price keys are rejected** at admission (any key containing `cost` or
+  `pricing`): a price in `model_info` makes LiteLLM bill tokens at that rate
+  instead of the cost the gateway reports per response.
+- A changed value upstream re-renders the child on the next refresh. A
+  `model_info` change recreates the LiteLLM row (`POST /model/delete` +
+  `POST /model/new`), so adding `infoFrom` to a Discovery recreates its
+  models once.
+- Allowed with `type: openai` and `kubeai` (CEL); at most 32 keys.
 
 ## ElevenLabs — audio (TTS / STT)
 

@@ -25,6 +25,7 @@ type openaiProvider struct {
 	baseURL    string
 	typeLabel  string // "openai" or "kubeai" — drives Type() and metric labels.
 	httpClient *http.Client
+	infoFrom   map[string]string // spec.infoFrom; nil → no Candidate.Info
 }
 
 // newOpenAIImpl is the real constructor for the "openai" type. It
@@ -47,6 +48,7 @@ func newOpenAIImpl(ctx context.Context, cfg ProviderConfig) (Provider, error) {
 		baseURL:    cfg.BaseURL,
 		typeLabel:  "openai",
 		httpClient: cfg.HTTPClient,
+		infoFrom:   cfg.InfoFrom,
 	}, nil
 }
 
@@ -106,15 +108,11 @@ func (p *openaiProvider) List(ctx context.Context) ([]Candidate, error) {
 		return nil, fmt.Errorf("%s: read response: %w", p.typeLabel, err)
 	}
 
-	// OpenAI-compat wire shape. The "object":"model" field is present
-	// in real OpenAI responses but ignored — we project only ID.
-	// DisplayName is NOT in OpenAI's /v1/models shape (unlike
-	// Anthropic's data[].display_name), so Candidate.DisplayName is
-	// left empty.
+	// OpenAI-compat wire shape: only data[].id is common to every server.
+	// Each entry is kept whole so spec.infoFrom can read the fields a gateway
+	// adds (OpenRouter's context_length, architecture, ...).
 	var decoded struct {
-		Data []struct {
-			ID string `json:"id"`
-		} `json:"data"`
+		Data []map[string]any `json:"data"`
 	}
 	if err := json.Unmarshal(body, &decoded); err != nil {
 		return nil, fmt.Errorf("%s: decode response: %w", p.typeLabel, err)
@@ -122,12 +120,8 @@ func (p *openaiProvider) List(ctx context.Context) ([]Candidate, error) {
 
 	candidates := make([]Candidate, 0, len(decoded.Data))
 	for _, m := range decoded.Data {
-		candidates = append(candidates, Candidate{
-			ID: m.ID,
-			// DisplayName left empty — OpenAI /v1/models doesn't
-			// provide one. Discovery's spec.info propagation handles
-			// any user-supplied display labels.
-		})
+		id, _ := m["id"].(string)
+		candidates = append(candidates, Candidate{ID: id, Info: infoFromModel(m, p.infoFrom)})
 	}
 	return candidates, nil
 }

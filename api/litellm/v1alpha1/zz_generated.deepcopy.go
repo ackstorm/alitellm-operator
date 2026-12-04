@@ -1687,6 +1687,13 @@ func (in *ModelDiscoverySpec) DeepCopyInto(out *ModelDiscoverySpec) {
 	}
 	in.Params.DeepCopyInto(&out.Params)
 	in.Info.DeepCopyInto(&out.Info)
+	if in.InfoFrom != nil {
+		in, out := &in.InfoFrom, &out.InfoFrom
+		*out = make(map[string]string, len(*in))
+		for key, val := range *in {
+			(*out)[key] = val
+		}
+	}
 	if in.Secrets != nil {
 		in, out := &in.Secrets, &out.Secrets
 		*out = make([]SecretSubstitution, len(*in))

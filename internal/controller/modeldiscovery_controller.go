@@ -435,6 +435,7 @@ func (r *ModelDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 		Regions:           md.Spec.Regions,
 		HTTPClient:        r.HTTPClient,
 		InferenceProfiles: md.Spec.InferenceProfiles,
+		InfoFrom:          md.Spec.InfoFrom,
 	}
 	switch md.Spec.Type {
 	case providerTypeAnthropic:
@@ -1204,6 +1205,24 @@ func buildChildModel(
 	if len(infoRaw.Raw) == 0 {
 		infoRaw = runtime.RawExtension{Raw: []byte(`{}`)}
 	}
+	// Metadata the provider read per model (spec.infoFrom) goes UNDER the
+	// Discovery's spec.info: a key the user set wins, like cand.Params above.
+	if len(cand.Info) > 0 {
+		infoMap := map[string]any{}
+		if err := json.Unmarshal(infoRaw.Raw, &infoMap); err != nil {
+			return nil, fmt.Errorf("decode spec.info: %w", err)
+		}
+		for k, v := range cand.Info {
+			if _, userSet := infoMap[k]; !userSet {
+				infoMap[k] = v
+			}
+		}
+		b, err := json.Marshal(infoMap)
+		if err != nil {
+			return nil, fmt.Errorf("re-encode child spec.info: %w", err)
+		}
+		infoRaw = runtime.RawExtension{Raw: b}
+	}
 
 	// blockOwnerDeletion is a *bool field; the helper here keeps the
 	// caller's intent readable. Both fields default-false in K8s, and
@@ -1235,7 +1254,7 @@ func buildChildModel(
 		},
 		Spec: litellmv1alpha1.ModelSpec{
 			Params:  runtime.RawExtension{Raw: paramsBytes},
-			Info:    infoRaw,                                                               // verbatim, empty-safe — MDISC-23
+			Info:    infoRaw,                                                               // empty-safe — MDISC-23; cand.Info merged under it
 			Secrets: append([]litellmv1alpha1.SecretSubstitution(nil), md.Spec.Secrets...), // copy-slice for safety
 		},
 	}, nil

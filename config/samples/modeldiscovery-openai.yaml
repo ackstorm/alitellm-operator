@@ -43,6 +43,13 @@ spec:
   info:
     mode: chat
     supports_function_calling: true
+  # Per-model info from each data[] entry of GET /models (gateways that
+  # describe their models, e.g. OpenRouter). spec.info wins; no price keys.
+  # infoFrom:
+  #   max_input_tokens: context_length
+  #   max_output_tokens: top_provider.max_completion_tokens
+  #   supports_vision: architecture.input_modalities[image]
+  #   supports_reasoning: supported_parameters[reasoning]
   filters:
     exclude:
       - "gpt-3\\.5.*"

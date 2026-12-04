@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -2124,6 +2125,127 @@ func TestModelDiscovery_LitellmProvider_CELRejectNonOpenAI(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "only allowed with spec.type=openai") {
 		t.Errorf("error should name the CEL rule; got: %v", err)
+	}
+}
+
+// TestBuildChildModel_CandidateInfo: provider metadata lands in the child's
+// spec.info under the Discovery's spec.info — a key the user set wins.
+func TestBuildChildModel_CandidateInfo(t *testing.T) {
+	md := &litellmv1alpha1.LiteLLMModelDiscovery{
+		ObjectMeta: metav1.ObjectMeta{Name: "or-md", Namespace: "default", UID: "abcd"},
+		Spec: litellmv1alpha1.ModelDiscoverySpec{
+			Type: "openai",
+			Info: k8sruntime.RawExtension{Raw: []byte(`{"mode":"chat","max_input_tokens":1000}`)},
+		},
+	}
+	child, err := buildChildModel(md, "openai.glm", providers.Candidate{
+		ID:   "z-ai/glm",
+		Info: map[string]any{"max_input_tokens": int64(1048576), "supports_vision": true},
+	}, "openrouter", "default")
+	if err != nil {
+		t.Fatalf("buildChildModel: %v", err)
+	}
+	var info map[string]any
+	if err := json.Unmarshal(child.Spec.Info.Raw, &info); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := map[string]any{"mode": "chat", "max_input_tokens": float64(1000), "supports_vision": true}
+	if !reflect.DeepEqual(info, want) {
+		t.Errorf("child spec.info = %v; want %v", info, want)
+	}
+}
+
+// TestModelDiscovery_CandidateInfo_MergeAndRerender: the child carries the
+// provider's metadata under the Discovery's spec.info (user keys win), and a
+// metadata change upstream rewrites the child's spec.info on the next
+// refresh, which moves the child's infoHash.
+func TestModelDiscovery_CandidateInfo_MergeAndRerender(t *testing.T) {
+	ctx := context.Background()
+	const mdName = "gateway-info-md"
+
+	ensureNoModelDiscovery(t, ctx, mdName)
+	t.Cleanup(func() { ensureNoModelDiscovery(t, context.Background(), mdName) })
+
+	info := func(vision bool) map[string]any {
+		return map[string]any{"max_input_tokens": int64(1048576), "supports_vision": vision}
+	}
+	fake := newFakeProvider("openai", []providers.Candidate{{ID: "z-ai/glm", Info: info(false)}})
+	providers.RegisterTestProvider(t, "openai", fake)
+	ensureCredentialSecret(t, ctx, mdName+"-creds", "openai")
+
+	md := modeldiscoverySampleCR(mdName, "openai")
+	md.Spec.Info = k8sruntime.RawExtension{Raw: []byte(`{"max_input_tokens":1000}`)}
+	md.Spec.InfoFrom = map[string]string{"supports_vision": "architecture.input_modalities[image]"}
+	if err := k8sClient.Create(ctx, md); err != nil {
+		t.Fatalf("create ModelDiscovery: %v", err)
+	}
+
+	childInfo := func() map[string]any {
+		c := pollChildModel(t, ctx, "openai.z-ai-glm", 30*time.Second)
+		var m map[string]any
+		if err := json.Unmarshal(c.Spec.Info.Raw, &m); err != nil {
+			t.Fatalf("decode child spec.info: %v", err)
+		}
+		return m
+	}
+	got := childInfo()
+	if got["max_input_tokens"] != float64(1000) {
+		t.Errorf("max_input_tokens = %v; want 1000 (Discovery spec.info wins)", got["max_input_tokens"])
+	}
+	if got["supports_vision"] != false {
+		t.Errorf("supports_vision = %v; want false (from provider)", got["supports_vision"])
+	}
+
+	fake.setList([]providers.Candidate{{ID: "z-ai/glm", Info: info(true)}})
+	var latest litellmv1alpha1.LiteLLMModelDiscovery
+	if err := updateWithRetry(ctx, client.ObjectKey{Name: mdName, Namespace: WatchNamespace}, &latest,
+		func(md *litellmv1alpha1.LiteLLMModelDiscovery) error {
+			if md.Annotations == nil {
+				md.Annotations = map[string]string{}
+			}
+			md.Annotations["test.litellm.ackstorm.ai/trigger"] = "1"
+			return nil
+		}); err != nil {
+		t.Fatalf("annotate to trigger reconcile: %v", err)
+	}
+	deadline := time.Now().Add(30 * time.Second)
+	for childInfo()["supports_vision"] != true {
+		if time.Now().After(deadline) {
+			t.Fatalf("child spec.info not re-rendered after upstream metadata change")
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if h1, h2 := infoHash(got), infoHash(childInfo()); h1 == h2 {
+		t.Errorf("infoHash unchanged after metadata change (%s)", h1)
+	}
+}
+
+// TestModelDiscovery_InfoFrom_CELReject: a price key in spec.infoFrom, or
+// infoFrom on a type without an OpenAI /models, is refused at admission.
+func TestModelDiscovery_InfoFrom_CELReject(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name, typ, msg string
+		infoFrom       map[string]string
+	}{
+		{"infofrom-cost", "openai", "price key", map[string]string{"input_cost_per_token": "pricing.prompt"}},
+		{"infofrom-tiered", "openai", "price key", map[string]string{"tiered_pricing": "pricing"}},
+		{"infofrom-type", "anthropic", "only allowed with spec.type=openai or kubeai", map[string]string{"max_input_tokens": "context_length"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ensureNoModelDiscovery(t, ctx, tc.name)
+			t.Cleanup(func() { ensureNoModelDiscovery(t, context.Background(), tc.name) })
+			md := modeldiscoverySampleCR(tc.name, tc.typ)
+			md.Spec.InfoFrom = tc.infoFrom
+			err := k8sClient.Create(ctx, md)
+			if !apierrors.IsInvalid(err) {
+				t.Fatalf("want Invalid (CEL) admission error, got %v", err)
+			}
+			if !strings.Contains(err.Error(), tc.msg) {
+				t.Errorf("error should contain %q; got: %v", tc.msg, err)
+			}
+		})
 	}
 }
 

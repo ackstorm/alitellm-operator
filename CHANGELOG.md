@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **`LiteLLMModelDiscovery.spec.infoFrom`.** Fills each child's `spec.info`
+  from that model's own entry in the provider's `GET /models`, e.g.
+  `max_input_tokens: context_length` or
+  `supports_vision: architecture.input_modalities[image]`, so OpenRouter
+  models carry their real context, output limit, modalities, reasoning and
+  tools instead of LiteLLM's incomplete cost map. `spec.info` wins on a shared
+  key. Price keys are rejected: LiteLLM must keep billing the cost OpenRouter
+  reports. `type: openai` and `kubeai` only. Adding it recreates each
+  child's LiteLLM row once (`model_info` changed).
 - **`LiteLLMModelDiscovery` `type: chatgpt`.** Lists the `chatgpt/<id>`
   models that the connected LiteLLM knows, read from its public model cost map
   with no credential, so ChatGPT-subscription models no longer need one
