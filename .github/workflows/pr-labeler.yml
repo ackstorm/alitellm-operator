@@ -1,6 +1,9 @@
 name: "Pull Request Labeler"
+# pull_request, not pull_request_target: GitHub blocks pull_request_target by
+# default in public repositories. Our PRs come from branches of
+# this repository, whose token may label; a fork PR's token is read-only.
 on:
-  pull_request_target
+  pull_request
 
 jobs:
   labeler:
