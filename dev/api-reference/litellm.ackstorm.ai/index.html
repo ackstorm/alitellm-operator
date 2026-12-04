@@ -6962,9 +6962,15 @@ surface), and MDISC-22/23 (propagation bags) are all schema-side.</p>
 </tr>
 <tr>
 <td><code>info</code> <em><a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v/#rawextension-runtime-pkg">RawExtension</a></em></td>
-<td>Info is a pass-through bag of fields propagated VERBATIM into every<br />generated child Model's spec.info (MDISC-23). The Discovery<br />reconciler does NOT overlay any field here — the child's own<br />reconciler handles the model_info.id overlay (D-04 in Phase 3).<br />Any JSON object is accepted (x-kubernetes-preserve-unknown-fields:<br />true). Same {{NAME}} substitution semantics as Params apply on the<br />child's reconcile.</td>
+<td>Info is a pass-through bag of fields propagated VERBATIM into every<br />generated child Model's spec.info (MDISC-23). Keys read per model<br />through spec.infoFrom are added under it: a key set here wins. The<br />child's own reconciler handles the model_info.id overlay (D-04 in<br />Phase 3).<br />Any JSON object is accepted (x-kubernetes-preserve-unknown-fields:<br />true). Same {{NAME}} substitution semantics as Params apply on the<br />child's reconcile.</td>
 <td></td>
 <td></td>
+</tr>
+<tr>
+<td><code>infoFrom</code> <em>object (keys:string, values:string)</em></td>
+<td>InfoFrom fills each child's spec.info from that model's own entry in<br />the provider's GET /models (spec.type openai or kubeai). Each key is a<br />LiteLLM model_info key; each value is a path into the data[] entry:<br />  - <code>a.b.c</code> copies the value (e.g. max_input_tokens: context_length).<br />  - <code>a.b[v]</code> is true when the list a.b holds v, false when it does not<br />    (e.g. supports_vision: architecture.input_modalities[image]).<br />A missing or null field, or an empty list, writes nothing, so LiteLLM's<br />own cost-map value stands. A key also set in spec.info keeps the<br />spec.info value. Price keys (any key containing "cost" or "pricing")<br />are rejected: a price in model_info makes LiteLLM bill tokens at that<br />rate instead of the cost the provider reports per response. A path<br />that matches nothing writes nothing.</td>
+<td></td>
+<td>MaxProperties: 32 <br /></td>
 </tr>
 <tr>
 <td><code>secrets</code> <em><a href="#secretsubstitution">SecretSubstitution</a> array</em></td>
