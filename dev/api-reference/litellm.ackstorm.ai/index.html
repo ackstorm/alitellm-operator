@@ -6973,6 +6973,12 @@ surface), and MDISC-22/23 (propagation bags) are all schema-side.</p>
 <td>MaxProperties: 32 <br /></td>
 </tr>
 <tr>
+<td><code>infoValues</code> <em>object (keys:string, values:<a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v/#json-v1-apiextensions-k8s-io">JSON</a>)</em></td>
+<td>InfoValues translates the text values spec.infoFrom reads, per key:<br />gateway value → the value written to spec.info, any JSON (e.g.<br /><code>mode: \{language: completion\}</code> or <code>supports_vision: \{"yes": true\}</code>,<br />a real boolean). A value with no entry is written as is; numbers and<br />the booleans of <code>[v]</code> are never translated. A key that is not in<br />spec.infoFrom does nothing (CEL cannot check it: the values are<br />untyped JSON).</td>
+<td></td>
+<td>MaxProperties: 32 <br /></td>
+</tr>
+<tr>
 <td><code>secrets</code> <em><a href="#secretsubstitution">SecretSubstitution</a> array</em></td>
 <td>Secrets is the substitution map PROPAGATED verbatim into every<br />generated child Model's spec.secrets[] (MDISC-23). Discovery does<br />NOT perform substitution itself — the propagated entries ride along<br />and the Phase 3 Model reconciler substitutes them on the child's<br />own reconcile (AC-SEC4-PROPAGATE).<br />MDISC-15 enforces a STRICT boundary with spec.credentialsSecretRef:<br />credentials used to call the upstream provider's discovery endpoint<br />are NEVER reused for inference. Users who need an inference-time<br />secret declare it here independently of credentialsSecretRef. A<br />post-render canary asserts no credentialsSecretRef material appears<br />in any generated child's rendered fields (CONTEXT.md anti-pattern<br />line 1021).<br />SEC-03 uniqueness of spec.secrets[].as values is enforced as a<br />runtime check on the child Model's reconcile;<br />the CEL admission alternative is deferred per the same v1alpha1<br />limitation documented in model_types.go:87-93.</td>
 <td></td>
