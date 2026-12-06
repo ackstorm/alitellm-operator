@@ -4200,9 +4200,9 @@ operator's namespace and the Secret in the consuming service's.</p>
 <tbody>
 <tr>
 <td><code>namespace</code> <em>string</em></td>
-<td>Namespace of the Secret. The operator needs get/create/delete on<br />Secrets there (Helm value keySecretNamespaces).</td>
+<td>Namespace of the Secret. Empty means the LiteLLMKey's own namespace.<br />The operator needs get/create/delete on Secrets there: with chart<br />scope "cluster" the namespace is listed in keySecretNamespaces, with<br />scope "namespace" only the operator's own namespace is allowed.</td>
 <td></td>
-<td>MinLength: 1 <br /></td>
+<td></td>
 </tr>
 <tr>
 <td><code>name</code> <em>string</em></td>
@@ -5093,8 +5093,9 @@ rule documents intent and survives any future Enum expansion).
 - MSDISC-05: refresh.interval &gt;= 1m floor.</p>
 <p>Per Phase 5 D-04 (and MSDISC-04 specifically): MCPServerDiscovery has
 NO upstream-credential reference field. ToolHive reads are authorized
-via the operator's cluster-scoped ServiceAccount RBAC (Phase 5 D-07,
-config/rbac/toolhive_clusterrole.yaml). This is a SCHEMA-LEVEL
+via the operator's ServiceAccount RBAC: a ClusterRole with chart scope
+"cluster" (config/rbac/toolhive_clusterrole.yaml), a Role in the release
+namespace with scope "namespace". This is a SCHEMA-LEVEL
 prohibition — the field is structurally absent.</p>
 <p>The Discovery finalizer is <code>mcpserverdiscoveries.litellm.ackstorm.ai/
 finalizer</code>. It issues NO LiteLLM call — its only work is waiting for
@@ -6135,8 +6136,8 @@ mirrors the Phase 4 ModelDiscovery → Model relationship.</p>
 (no upstream-credential reference field — schema-level prohibition) is
 structurally enforced by the <em>absence</em> of any such field. MSDISC-05
 (refresh.interval 1m floor) is enforced via CEL XValidation on the
-resource root. MSDISC-14 (toolhive sub-block presence + minItems=1 on
-namespaces) is enforced at the schema level.</p>
+resource root. The toolhive sub-block and its namespaces are optional:
+an empty list means the discovery's own namespace.</p>
 <p><em>Appears in:</em>
 - <a href="#litellmmcpserverdiscovery">LiteLLMMCPServerDiscovery</a></p>
 <table>
@@ -6163,9 +6164,9 @@ namespaces) is enforced at the schema level.</p>
 </tr>
 <tr>
 <td><code>toolhive</code> <em><a href="#mcpserverdiscoverytoolhive">MCPServerDiscoveryToolhive</a></em></td>
-<td>Toolhive carries the toolhive-specific configuration sub-block.<br />Required because in v1alpha1 <code>spec.type</code> is always <code>toolhive</code>; a<br />future discriminator-aware schema (when other Discovery sources<br />land) will gate this with a CEL XValidation rule similar to<br />ModelDiscovery's per-provider matrix.</td>
+<td>Toolhive carries the toolhive-specific configuration sub-block.<br />Optional: left out, the discovery reads every kind in its own<br />namespace.</td>
 <td></td>
-<td>Required: {} <br /></td>
+<td></td>
 </tr>
 <tr>
 <td><code>params</code> <em><a href="https://kubernetes.io/docs/reference/generated/kubernetes-api/v/#rawextension-runtime-pkg">RawExtension</a></em></td>
@@ -6285,9 +6286,8 @@ SourceReachable — ToolHive-list reachability with reasons:
 <p>MCPServerDiscoveryToolhive carries the toolhive-source-specific
 configuration. Per Phase 5 D-06: the ToolHive API group is
 <code>toolhive.stacklok.dev/v1beta1</code> (NOT the autoconfig-divergent
-v1alpha1); the informer is cluster-scoped per kind (D-07);
-<code>Namespaces[]</code> is an in-memory filter on event handlers — no
-informer reconfig on live namespace-list change.</p>
+v1alpha1); the reconciler lists each namespace in <code>Namespaces[]</code> at
+every refresh.</p>
 <p><em>Appears in:</em>
 - <a href="#mcpserverdiscoveryspec">MCPServerDiscoverySpec</a></p>
 <table>
@@ -6302,9 +6302,9 @@ informer reconfig on live namespace-list change.</p>
 <tbody>
 <tr>
 <td><code>namespaces</code> <em>string array</em></td>
-<td>Namespaces enumerates the Kubernetes namespaces from which<br />ToolHive <code>MCPServer</code> / <code>VirtualMCPServer</code> / <code>MCPRemoteProxy</code><br />objects should be considered for discovery. ToolHive objects in<br />OTHER namespaces are silently ignored.<br />MUST contain at least one entry (MinItems=1). Each entry MUST be<br />a non-empty DNS-1123-friendly string (MinLength=1); CRD-layer<br />validation does NOT enforce DNS-1123 format because the cluster's<br />own namespace creation already enforces that contract.</td>
+<td>Namespaces enumerates the Kubernetes namespaces from which<br />ToolHive <code>MCPServer</code> / <code>VirtualMCPServer</code> / <code>MCPRemoteProxy</code><br />objects should be considered for discovery. ToolHive objects in<br />OTHER namespaces are ignored. Empty means the discovery's own<br />namespace.<br />The operator lists each namespace separately, so it needs read<br />access there: every namespace with chart scope "cluster", only its<br />own with scope "namespace".</td>
 <td></td>
-<td>MinItems: 1 <br />Required: {} <br /></td>
+<td>items:MinLength: 1 <br /></td>
 </tr>
 <tr>
 <td><code>kinds</code> <em>string array</em></td>

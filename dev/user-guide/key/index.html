@@ -1853,6 +1853,8 @@ budget and rate limits you set. Verified on LiteLLM 1.111.0.</p>
 <a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">  </span><span class="nt">secretRef</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt">namespace</span><span class="p">:</span><span class="w"> </span><span class="nv">billing</span><span class="p p-Indicator">,</span><span class="nt"> name</span><span class="p">:</span><span class="w"> </span><span class="nv">billing-llm-key</span><span class="p p-Indicator">,</span><span class="nt"> key</span><span class="p">:</span><span class="w"> </span><span class="nv">api-key</span><span class="p p-Indicator">}</span>
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="w">  </span><span class="nt">deletionPolicy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Delete</span><span class="w">           </span><span class="c1"># Orphan (default) | Delete</span>
 </code></pre></div>
+<p><code>secretRef.namespace</code> is optional: left out, the Secret is written to the
+<code>LiteLLMKey</code>'s own namespace.</p>
 <p>The service reads the key from the Secret:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">env</span><span class="p">:</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">LITELLM_API_KEY</span>
@@ -1939,7 +1941,12 @@ a <code>LiteLLMKey</code> writes to in the Helm value:</p>
 </code></pre></div>
 <p>Each listed namespace gets a RoleBinding that grants the operator <code>get</code>,
 <code>create</code> and <code>delete</code> on Secrets. A <code>LiteLLMKey</code> that targets a namespace not
-on the list reports <code>Ready=False</code>, reason <code>SecretAccessDenied</code>.</p>
+on the list reports <code>Ready=False</code>, reason <code>SecretAccessDenied</code>. The operator's
+own namespace is not special: list it too if keys write there.</p>
+<p>With chart <code>scope: namespace</code> there is nothing to list. The operator gets the
+same three verbs in its own namespace and nowhere else, a <code>LiteLLMKey</code> can only
+write there, and a non-empty <code>keySecretNamespaces</code> fails the render. See
+<a href="../../getting-started/installation/#install-scope">Install scope</a>.</p>
 <div class="admonition warning">
 <p class="admonition-title">The operator can read and delete every Secret in a listed namespace</p>
 <p>Kubernetes cannot limit <code>get</code>, <code>create</code> or <code>delete</code> to the Secrets the
@@ -1998,7 +2005,7 @@ LiteLLM by its SHA-256 hash.</p>
 </tr>
 <tr>
 <td><code>SecretAccessDenied</code></td>
-<td>The target namespace is not in <code>keySecretNamespaces</code>.</td>
+<td>The target namespace is not in <code>keySecretNamespaces</code> (<code>scope: cluster</code>), or is not the operator's own (<code>scope: namespace</code>).</td>
 </tr>
 <tr>
 <td><code>SecretNotOwned</code></td>

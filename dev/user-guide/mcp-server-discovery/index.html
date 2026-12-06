@@ -1933,8 +1933,8 @@ source), so upgrading the chart restores discovery with no CR edits.</p>
 </tr>
 <tr>
 <td><code>spec.toolhive.namespaces</code></td>
-<td>yes</td>
-<td>Namespaces to watch for ToolHive objects. MinItems=1.</td>
+<td>no</td>
+<td>Namespaces to read ToolHive objects from. Empty: the discovery's own namespace. With chart <code>scope: namespace</code> the operator can read no other.</td>
 </tr>
 <tr>
 <td><code>spec.toolhive.kinds</code></td>
@@ -1970,8 +1970,12 @@ source), so upgrading the chart restores discovery with no CR edits.</p>
 </table>
 <h2 id="no-upstream-source-credentials-msdisc-04">No upstream-source credentials (MSDISC-04)<a class="headerlink" href="#no-upstream-source-credentials-msdisc-04" title="Permanent link">&para;</a></h2>
 <p>The CR has NO field for ToolHive credentials. ToolHive reads are
-authorized via the operator's cluster-scoped ServiceAccount RBAC
-(<code>config/rbac/toolhive_clusterrole.yaml</code>). The schema-level absence is
+authorized via the operator's ServiceAccount RBAC: a ClusterRole with chart
+<code>scope: cluster</code>, a Role in the release namespace with <code>scope: namespace</code>
+(see <a href="../../getting-started/installation/#install-scope">Install scope</a>). The
+operator lists each namespace in <code>spec.toolhive.namespaces</code> separately; one it
+may not read fails the refresh with <code>SourceUnreachable</code> and leaves the existing
+children untouched. The schema-level absence is
 intentional — credentials for the discovery source vs credentials for
 inference MUST flow through different mechanisms.</p>
 <h2 id="minimal-example">Minimal example<a class="headerlink" href="#minimal-example" title="Permanent link">&para;</a></h2>
