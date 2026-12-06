@@ -137,11 +137,21 @@ func (r *KeyReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.R
 	return ctrl.Result{}, r.setReady(ctx, &k, metav1.ConditionTrue, reasonSynced, "key applied", keyRenderedHash(body))
 }
 
+// keySecretRef returns spec.secretRef with an empty namespace resolved to the
+// key's own.
+func keySecretRef(k *litellmv1alpha1.LiteLLMKey) litellmv1alpha1.KeySecretRef {
+	ref := k.Spec.SecretRef
+	if ref.Namespace == "" {
+		ref.Namespace = k.Namespace
+	}
+	return ref
+}
+
 // ensureSecret returns the key value, creating the Secret when it is absent.
 // A non-empty reason means the Secret cannot be used and nothing was changed.
 func (r *KeyReconciler) ensureSecret(ctx context.Context, k *litellmv1alpha1.LiteLLMKey) (value, reason, message string, err error) {
-	ref := k.Spec.SecretRef
-	denied := fmt.Sprintf("the operator may not access Secrets in namespace %q; add it to the Helm value keySecretNamespaces", ref.Namespace)
+	ref := keySecretRef(k)
+	denied := fmt.Sprintf("the operator may not access Secrets in namespace %q: with chart scope \"cluster\" add it to keySecretNamespaces, with scope \"namespace\" only the operator's own namespace is allowed", ref.Namespace)
 	var s corev1.Secret
 	err = r.Secrets.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}, &s)
 	switch {
@@ -277,7 +287,7 @@ func (r *KeyReconciler) finalize(ctx context.Context, logger logr.Logger, k *lit
 // deleteOwnedSecret removes the Secret this CR created. A Secret that is
 // gone, unreadable or owned by something else is left alone.
 func (r *KeyReconciler) deleteOwnedSecret(ctx context.Context, k *litellmv1alpha1.LiteLLMKey) error {
-	ref := k.Spec.SecretRef
+	ref := keySecretRef(k)
 	var s corev1.Secret
 	err := r.Secrets.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}, &s)
 	if apierrors.IsNotFound(err) || apierrors.IsForbidden(err) {

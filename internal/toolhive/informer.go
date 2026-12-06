@@ -23,6 +23,7 @@ import (
 	"github.com/go-logr/logr"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
 )
 
@@ -247,27 +248,24 @@ func (i *Informer) IsReady() bool {
 	return i.ready.Load()
 }
 
-// List returns the cached objects for the given GVK, backed by the
-// manager's shared cache.
+// List returns the objects of the given GVK in one namespace, read live
+// from the API server (the manager client does not cache unstructured
+// objects).
 //
-// On success, returns an UnstructuredList of every object the informer has
-// observed (cluster-scoped). The caller filters by
-// `spec.toolhive.namespaces[]` in memory.
+// One namespace per call, never the whole cluster: a namespaced Role is then
+// enough, which is what the chart grants with scope "namespace".
 //
 // Errors:
 //   - ErrNotReady: the dynamic informers are not yet registered (e.g.
 //     ToolHive CRDs are absent). The caller MUST translate this into a
 //     `Ready=False, reason=SourceUnreachable` condition.
-//   - Any error returned by mgr.GetClient().List (cache miss, list
+//   - Any error returned by mgr.GetClient().List (forbidden namespace, list
 //     decode error, etc.): the caller MUST translate this into a
 //     transient `SourceReachable=False` condition and return
 //     (ctrl.Result{}, err) for controller-runtime backoff. Surfacing an
 //     empty list instead would let callers mistake a transient API outage
 //     for "no objects exist" and prune all child CRs.
-//
-// Per Phase 5 D-07: the List is cluster-scoped (no namespace filter
-// applied here); namespace filtering happens in-memory at the reconciler.
-func (i *Informer) List(ctx context.Context, gvk schema.GroupVersionKind) (*unstructured.UnstructuredList, error) {
+func (i *Informer) List(ctx context.Context, gvk schema.GroupVersionKind, namespace string) (*unstructured.UnstructuredList, error) {
 	if !i.IsReady() {
 		return nil, ErrNotReady
 	}
@@ -277,7 +275,7 @@ func (i *Informer) List(ctx context.Context, gvk schema.GroupVersionKind) (*unst
 
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(listGVK)
-	if err := i.Manager.GetClient().List(ctx, list); err != nil {
+	if err := i.Manager.GetClient().List(ctx, list, client.InNamespace(namespace)); err != nil {
 		return nil, err
 	}
 	return list, nil

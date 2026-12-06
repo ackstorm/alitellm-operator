@@ -20,8 +20,11 @@ leave CRDs (and their CR data) untouched on uninstall.
 CRDs out-of-band (Flux/ArgoCD with a separate Kustomization, kubectl
 apply in CD, etc.) set it to false to skip this block. Default true
 matches the "batteries included" install posture.
+
+scope "namespace" never renders CRDs, whatever installCRDs says: a CRD is a
+cluster object. They are applied once per cluster from config/crd instead.
 */}}
-{{- if .Values.installCRDs }}
+{{- if and .Values.installCRDs (eq .Values.scope "cluster") }}
 {{- range $path, $_ := .Files.Glob "crd-sources/*.yaml" }}
 ---
 {{ $.Files.Get $path }}

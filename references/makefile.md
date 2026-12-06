@@ -194,6 +194,7 @@ the Makefile, and `scripts/cluster.sh` only knows `up`, `hydrate`, `sync`,
 |--------|-----|-------------|
 | `helm-sync` | A | Regenerate the Helm `install.yaml` from `dist/install.yaml` (kustomize canonical, Helm veneer). |
 | `helm-sync-check` | A | CI gate: fail if `helm-sync` produced an uncommitted diff. |
+| `helm-render-check` | A | CI gate: chart `scope: namespace` renders no ClusterRole, ClusterRoleBinding or CRD and nothing outside the release namespace; an unknown `scope` and `keySecretNamespaces` with `scope: namespace` fail the render; `config/crd` builds every CRD in `config/crd/bases`. |
 | `deploy-kustomize-sync` | A | Regenerate `deploy/kustomize/manager-rbac.yaml` from `config/rbac/`. |
 | `deploy-kustomize-sync-check` | A | CI gate: fail on drift between `config/rbac/` and the bundled snapshot. |
 | `ac-n3-audit` | A | SCOPE-03/AC-N3 static gate: fail if any non-test `.go` references `/user/` or `/key/` literals. |

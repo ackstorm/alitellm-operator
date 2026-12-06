@@ -1,0 +1,95 @@
+{{- /*
+scope: one switch for where the chart may create objects.
+
+  cluster    CRDs (templates/crds.yaml), the ToolHive reader ClusterRole
+             (templates/install.yaml) and key Secrets in the namespaces of
+             keySecretNamespaces (templates/key-secret-rbac.yaml).
+  namespace  nothing outside the release namespace. The two grants that are
+             cluster-wide or cross-namespace above become the Roles below.
+
+`make helm-render-check` asserts that scope "namespace" renders no ClusterRole,
+ClusterRoleBinding or CustomResourceDefinition.
+*/ -}}
+{{- if not (has .Values.scope (list "cluster" "namespace")) }}
+{{- fail (printf "scope must be \"cluster\" or \"namespace\", got %q" (toString .Values.scope)) }}
+{{- end }}
+{{- if eq .Values.scope "namespace" }}
+{{- if .Values.keySecretNamespaces }}
+{{- fail "keySecretNamespaces applies to scope \"cluster\" only: with scope \"namespace\" the operator writes key Secrets in its own namespace and nowhere else" }}
+{{- end }}
+# Secret access for LiteLLMKey: the release namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: alitellm-operator-key-secrets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: alitellm-operator
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+  - create
+  - delete
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alitellm-operator-key-secrets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: alitellm-operator
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: alitellm-operator-key-secrets
+subjects:
+- kind: ServiceAccount
+  name: alitellm-operator
+  namespace: {{ .Release.Namespace }}
+{{- if .Values.toolhive.enabled }}
+---
+# ToolHive read access for LiteLLMMCPServerDiscovery: the release namespace only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: alitellm-operator-toolhive-reader
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: alitellm-operator
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+rules:
+- apiGroups:
+  - toolhive.stacklok.dev
+  resources:
+  - mcpservers
+  - virtualmcpservers
+  - mcpremoteproxies
+  verbs:
+  - get
+  - list
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: alitellm-operator-toolhive-reader
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: alitellm-operator
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: alitellm-operator-toolhive-reader
+subjects:
+- kind: ServiceAccount
+  name: alitellm-operator
+  namespace: {{ .Release.Namespace }}
+{{- end }}
+{{- end }}

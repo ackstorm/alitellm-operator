@@ -86,8 +86,9 @@ var _ = Describe("Scope AC-N4 non-watched namespace", Ordered, ContinueOnFailure
 		// alitellm-operator-system. Assert:
 		//  1. A Role named alitellm-operator-role exists in that ns.
 		//  2. A RoleBinding named alitellm-operator-rolebinding exists.
-		//  3. Legacy ClusterRole/Binding names are absent.
-		//  4. Retained ClusterRoles still present.
+		//  3. Legacy and removed ClusterRole/Binding names are absent
+		//     (the metrics-auth trio went with the chart `scope` work:
+		//     /metrics is plain HTTP and never used them).
 		const opNS = "default"
 
 		out, err := exec.Command("kubectl", "-n", opNS, "get", "role",
@@ -108,20 +109,14 @@ var _ = Describe("Scope AC-N4 non-watched namespace", Ordered, ContinueOnFailure
 		}{
 			{"clusterrole", "alitellm-operator-manager-role"},
 			{"clusterrolebinding", "alitellm-operator-manager-rolebinding"},
+			{"clusterrole", "alitellm-operator-metrics-auth-role"},
+			{"clusterrolebinding", "alitellm-operator-metrics-auth-rolebinding"},
+			{"clusterrole", "alitellm-operator-metrics-reader"},
 		} {
 			err := exec.Command("kubectl", "get", legacy.kind, legacy.name).Run()
 			Expect(err).To(HaveOccurred(),
 				"legacy %s %s still exists — RBAC scope-down incomplete",
 				legacy.kind, legacy.name)
-		}
-
-		for _, cr := range []string{
-			"alitellm-operator-metrics-auth-role",
-			"alitellm-operator-metrics-reader",
-		} {
-			err := exec.Command("kubectl", "get", "clusterrole", cr).Run()
-			Expect(err).NotTo(HaveOccurred(),
-				"retained ClusterRole %s missing", cr)
 		}
 	})
 

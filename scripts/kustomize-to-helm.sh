@@ -14,7 +14,7 @@
 #      (the operator reads the env var via envOr() in cmd/main.go). This script
 #      ADDS the env block to the manager Deployment container so Helm users can
 #      set watchNamespace via values.yaml.
-#   3. toolhive ClusterRole+Bind →  wrap in {{- if .Values.toolhive.enabled }}...{{- end }}
+#   3. toolhive ClusterRole+Bind →  wrap in {{- if and .Values.toolhive.enabled (eq .Values.scope "cluster") }}...{{- end }}
 #   4. ServiceMonitor (none in kustomize output yet) → emit a commented stub
 #      gated by {{- if .Values.metrics.serviceMonitor.enabled }}...{{- end }}
 #   5. extraEnv (Tier 2 plan amendment A5)  →  range .Values.extraEnv inside
@@ -209,6 +209,10 @@ content = content.replace('workspace-system', '{{ .Release.Namespace }}')
 # (separated by `---`). We identify them by the unique "toolhive-reader"
 # string in their metadata.name field.
 
+# The cluster-wide pair renders only with scope "cluster"; scope "namespace"
+# gets a Role from the hand-written templates/scope-namespace.yaml.
+TOOLHIVE_IF = '{{- if and .Values.toolhive.enabled (eq .Values.scope "cluster") }}'
+
 # Split on document boundaries (keeping the --- separators)
 docs = re.split(r'^---\n', content, flags=re.MULTILINE)
 
@@ -226,7 +230,7 @@ while i < len(docs):
     else:
         if toolhive_role_start is not None and toolhive_docs:
             # Emit all accumulated toolhive docs wrapped in the if/end conditional
-            wrapped = '{{- if .Values.toolhive.enabled }}\n'
+            wrapped = TOOLHIVE_IF + '\n'
             for j, td in enumerate(toolhive_docs):
                 if j > 0:
                     wrapped += '---\n'
@@ -240,7 +244,7 @@ while i < len(docs):
 
 # Handle case where toolhive docs are at the end
 if toolhive_docs:
-    wrapped = '{{- if .Values.toolhive.enabled }}\n'
+    wrapped = TOOLHIVE_IF + '\n'
     for j, td in enumerate(toolhive_docs):
         if j > 0:
             wrapped += '---\n'
@@ -318,7 +322,7 @@ _cr11_deploy_labels = []  # list of dicts
 
 for doc in _cr11_docs:
     # Skip toolhive conditional wrappers — they are Helm template blocks, not YAML
-    if '{{- if .Values.toolhive.enabled }}' in doc:
+    if TOOLHIVE_IF in doc:
         continue
     # Determine kind
     kind_m = re.search(r'^kind:\s*(\S+)', doc, re.MULTILINE)

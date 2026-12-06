@@ -13,8 +13,7 @@ import (
 // at deploy/kustomize/manager-rbac.yaml MUST contain a namespace-
 // scoped Role (not a ClusterRole) for the operator's runtime
 // permissions, plus a RoleBinding (not a ClusterRoleBinding) under
-// the new names. ClusterRoles for metrics-auth and toolhive-reader
-// remain.
+// the new names. The toolhive-reader ClusterRole remains.
 //
 // This is a structural assertion against the generated bundle. It
 // runs in `make test-unit` (no apiserver needed) and gates regressions if
@@ -73,14 +72,14 @@ func TestRBAC_ManagerRoleIsNamespaced(t *testing.T) {
 		}
 	}
 
-	// metrics-auth and toolhive-reader must REMAIN ClusterRole/Binding.
-	clusterMust := []string{
-		"name: alitellm-operator-metrics-auth-role",
-		"name: alitellm-operator-toolhive-reader",
+	// toolhive-reader is the one cluster-wide grant left.
+	if want := "name: alitellm-operator-toolhive-reader"; !strings.Contains(s, want) {
+		t.Errorf("manager-rbac.yaml missing retained ClusterRole %q", want)
 	}
-	for _, want := range clusterMust {
-		if !strings.Contains(s, want) {
-			t.Errorf("manager-rbac.yaml missing retained ClusterRole %q", want)
-		}
+
+	// /metrics is plain HTTP with no TokenReview / SubjectAccessReview, so
+	// the metrics-auth RBAC must not come back.
+	if bad := "metrics-auth"; strings.Contains(s, bad) {
+		t.Errorf("manager-rbac.yaml contains %q: the operator never authenticates metrics scrapes", bad)
 	}
 }

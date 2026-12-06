@@ -5,7 +5,7 @@
 # Regenerate: make deploy-kustomize-sync
 # Drift gate: make deploy-kustomize-sync-check
 #
-# This bundle aggregates the operator-runtime + metrics-auth RBAC files
+# This bundle aggregates the operator-runtime RBAC files
 # from config/rbac/ into a single multi-document YAML that
 # deploy/kustomize/kustomization.yaml references directly. See the
 # generator script for the rationale and inclusion criteria.
@@ -236,39 +236,4 @@ subjects:
   # SA name is explicit (no namePrefix at config/default/ since 2026-05-22).
   name: alitellm-operator
   # Namespace gets resolved by kustomize at the overlay layer.
-  namespace: system
-
----
-# Source: config/rbac/metrics_auth_role.yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: alitellm-operator-metrics-auth-role
-rules:
-- apiGroups:
-  - authentication.k8s.io
-  resources:
-  - tokenreviews
-  verbs:
-  - create
-- apiGroups:
-  - authorization.k8s.io
-  resources:
-  - subjectaccessreviews
-  verbs:
-  - create
-
----
-# Source: config/rbac/metrics_auth_role_binding.yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: alitellm-operator-metrics-auth-rolebinding
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: alitellm-operator-metrics-auth-role
-subjects:
-- kind: ServiceAccount
-  name: alitellm-operator
   namespace: system

@@ -34,7 +34,7 @@ kubectl get crd mcpservers.toolhive.stacklok.dev \
 |-------------------------------|----------|---------------------------------------------------------------------------------------------|
 | `spec.type`                   | yes      | Only `toolhive` in v1alpha1.                                                                |
 | `spec.prefix`                 | yes      | DNS-1123 label prepended to each child's `metadata.name`. MaxLength=30.                     |
-| `spec.toolhive.namespaces`    | yes      | Namespaces to watch for ToolHive objects. MinItems=1.                                       |
+| `spec.toolhive.namespaces`    | no       | Namespaces to read ToolHive objects from. Empty: the discovery's own namespace. With chart `scope: namespace` the operator can read no other. |
 | `spec.toolhive.kinds`         | no       | List of `MCPServer`, `VirtualMCPServer`, `MCPRemoteProxy`. Default: all three.              |
 | `spec.params`                 | no       | Pass-through bag propagated VERBATIM into every child's `spec.params`.                      |
 | `spec.secrets[]`              | no       | Substitution map propagated into every child's `spec.secrets[]`.                            |
@@ -45,8 +45,12 @@ kubectl get crd mcpservers.toolhive.stacklok.dev \
 ## No upstream-source credentials (MSDISC-04)
 
 The CR has NO field for ToolHive credentials. ToolHive reads are
-authorized via the operator's cluster-scoped ServiceAccount RBAC
-(`config/rbac/toolhive_clusterrole.yaml`). The schema-level absence is
+authorized via the operator's ServiceAccount RBAC: a ClusterRole with chart
+`scope: cluster`, a Role in the release namespace with `scope: namespace`
+(see [Install scope](../getting-started/installation.md#install-scope)). The
+operator lists each namespace in `spec.toolhive.namespaces` separately; one it
+may not read fails the refresh with `SourceUnreachable` and leaves the existing
+children untouched. The schema-level absence is
 intentional — credentials for the discovery source vs credentials for
 inference MUST flow through different mechanisms.
 

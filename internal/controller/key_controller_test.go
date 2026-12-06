@@ -224,6 +224,42 @@ func TestKey_Create(t *testing.T) {
 	}
 }
 
+// An empty secretRef.namespace means the key's own namespace: the Secret is
+// written beside the CR and removed with it.
+func TestKey_EmptySecretNamespace_OwnNamespace(t *testing.T) {
+	ctx := context.Background()
+	const name = "key-own-ns"
+	keyTestSetup(t, name)
+	own := client.ObjectKey{Name: name + "-secret", Namespace: WatchNamespace}
+	t.Cleanup(func() {
+		_ = k8sClient.Delete(context.Background(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: own.Name, Namespace: own.Namespace}})
+	})
+
+	cr := keyCR(name)
+	cr.Spec.SecretRef.Namespace = ""
+	if err := k8sClient.Create(ctx, cr); err != nil {
+		t.Fatal(err)
+	}
+	got := pollKeyReason(t, ctx, name, reasonSynced)
+
+	var s corev1.Secret
+	if err := k8sClient.Get(ctx, own, &s); err != nil {
+		t.Fatalf("Secret not written to the key's own namespace: %v", err)
+	}
+	if _, err := keySecret(ctx, name); !apierrors.IsNotFound(err) {
+		t.Fatalf("Secret also found in %s: %v", keySecretNS, err)
+	}
+
+	if err := k8sClient.Delete(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	waitKey(t, "CR and its Secret gone", func() bool {
+		var k litellmv1alpha1.LiteLLMKey
+		crGone := apierrors.IsNotFound(k8sClient.Get(ctx, client.ObjectKeyFromObject(cr), &k))
+		return crGone && apierrors.IsNotFound(k8sClient.Get(ctx, own, &s))
+	})
+}
+
 func TestKey_SpecChange_UpdatesAndClears(t *testing.T) {
 	ctx := context.Background()
 	keyTestSetup(t, "key-update")

@@ -172,10 +172,10 @@ release:
 
     ```bash
     # Install CRDs using kustomize
-    kubectl apply -k https://github.com/{{ .Env.GITHUB_REPOSITORY_OWNER }}/{{ .ProjectName }}/config/crd
+    kubectl apply -k "https://github.com/{{ .Env.GITHUB_REPOSITORY_OWNER }}/{{ .ProjectName }}/config/crd?ref={{ .Tag }}"
 
     # Install the operator using kustomize
-    kubectl apply -k https://github.com/{{ .Env.GITHUB_REPOSITORY_OWNER }}/{{ .ProjectName }}/config/default
+    kubectl apply -k "https://github.com/{{ .Env.GITHUB_REPOSITORY_OWNER }}/{{ .ProjectName }}/config/default?ref={{ .Tag }}"
     ```
 
 # HRD-09: Cosign keyless OIDC signatures for checksums + container images.

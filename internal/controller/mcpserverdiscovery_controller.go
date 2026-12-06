@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 // mcpserverdiscovery_controller.go implements the Pipeline B reconciler for
-// `LiteLLMMCPServerDiscovery` CRs (spec §6.5). The reconciler reads cluster-scoped
-// ToolHive `MCPServer` and `VirtualMCPServer` objects via the lazy dynamic
-// informer, filters them per spec.toolhive.{namespaces,kinds}, derives a
+// `LiteLLMMCPServerDiscovery` CRs (spec §6.5). The reconciler lists
+// ToolHive `MCPServer`, `VirtualMCPServer` and `MCPRemoteProxy` objects in
+// each of spec.toolhive.namespaces, keeps spec.toolhive.kinds, derives a
 // hyphen-separated two-part child name (`<spec.prefix>-<source-name>` —
 // FIX4.txt H-2 v0.3.0 breaking change; pre-v0.3.0 was the dotted
 // three-part `<discovery>.<source-ns>.<source-name>`), normalizes the
@@ -35,8 +35,8 @@
 //
 // - Source: ToolHive informer (not HTTP provider). The reconciler reads
 // `mcpservers.toolhive.stacklok.dev` + `virtualmcpservers.toolhive.
-// stacklok.dev` + `mcpremoteproxies.toolhive.stacklok.dev` snapshots via
-// the cluster-scoped informer cache. All three CRDs ship in the same
+// stacklok.dev` + `mcpremoteproxies.toolhive.stacklok.dev` with one live
+// List per kind and namespace. All three CRDs ship in the same
 // upstream toolhive-operator-crds chart. ToolHive CRDs absent at boot →
 // MSDISC-06 Ready=False, reason=SourceUnreachable.
 // - Naming: hyphen-separated two-part name `<spec.prefix>-<source-name>`
@@ -62,6 +62,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -127,7 +128,7 @@ const (
 // the consumer.
 type ToolHiveInformerReader interface {
 	IsReady() bool
-	List(ctx context.Context, gvk schema.GroupVersionKind) (*unstructured.UnstructuredList, error)
+	List(ctx context.Context, gvk schema.GroupVersionKind, namespace string) (*unstructured.UnstructuredList, error)
 }
 
 // Compile-time guarantee that *toolhive.Informer satisfies our interface.
@@ -459,58 +460,43 @@ func (r *MCPServerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.R
 	for _, k := range kinds {
 		kindSet[k] = struct{}{}
 	}
-	nsSet := make(map[string]struct{}, len(md.Spec.Toolhive.Namespaces))
-	for _, ns := range md.Spec.Toolhive.Namespaces {
-		nsSet[ns] = struct{}{}
+	// An empty list means the discovery's own namespace. Sorted and deduped
+	// so a repeated entry is not listed twice.
+	namespaces := slices.Clone(md.Spec.Toolhive.Namespaces)
+	if len(namespaces) == 0 {
+		namespaces = []string{md.Namespace}
 	}
+	slices.Sort(namespaces)
+	namespaces = slices.Compact(namespaces)
 
-	// Gather raw unstructured objects from every configured kind's GVK.
+	// One List per kind and namespace, never the whole cluster: the operator
+	// then needs read access in the named namespaces only, which is all the
+	// chart grants with scope "namespace".
 	var raw []*unstructured.Unstructured
-	if _, want := kindSet["MCPServer"]; want {
-		list, err := informer.List(ctx, toolhive.MCPServerGVK)
-		if err != nil {
-			r.writeBothConditions(ctx, &md,
-				metav1.ConditionFalse, "SourceUnreachable", err.Error(),
-				metav1.ConditionFalse, "Unreachable", err.Error())
-			logger.V(1).Info("ToolHive List(MCPServer) failed; D-09 atomic refresh — children untouched",
-				"error", err)
-			return ctrl.Result{}, err
+	for _, gvk := range []schema.GroupVersionKind{
+		toolhive.MCPServerGVK, toolhive.VirtualMCPServerGVK, toolhive.MCPRemoteProxyGVK,
+	} {
+		if _, want := kindSet[gvk.Kind]; !want {
+			continue
 		}
-		for i := range list.Items {
-			raw = append(raw, &list.Items[i])
-		}
-	}
-	if _, want := kindSet["VirtualMCPServer"]; want {
-		list, err := informer.List(ctx, toolhive.VirtualMCPServerGVK)
-		if err != nil {
-			r.writeBothConditions(ctx, &md,
-				metav1.ConditionFalse, "SourceUnreachable", err.Error(),
-				metav1.ConditionFalse, "Unreachable", err.Error())
-			logger.V(1).Info("ToolHive List(VirtualMCPServer) failed; D-09 atomic refresh — children untouched",
-				"error", err)
-			return ctrl.Result{}, err
-		}
-		for i := range list.Items {
-			raw = append(raw, &list.Items[i])
-		}
-	}
-	if _, want := kindSet["MCPRemoteProxy"]; want {
-		list, err := informer.List(ctx, toolhive.MCPRemoteProxyGVK)
-		if err != nil {
-			r.writeBothConditions(ctx, &md,
-				metav1.ConditionFalse, "SourceUnreachable", err.Error(),
-				metav1.ConditionFalse, "Unreachable", err.Error())
-			logger.V(1).Info("ToolHive List(MCPRemoteProxy) failed; D-09 atomic refresh — children untouched",
-				"error", err)
-			return ctrl.Result{}, err
-		}
-		for i := range list.Items {
-			raw = append(raw, &list.Items[i])
+		for _, ns := range namespaces {
+			list, err := informer.List(ctx, gvk, ns)
+			if err != nil {
+				r.writeBothConditions(ctx, &md,
+					metav1.ConditionFalse, "SourceUnreachable", err.Error(),
+					metav1.ConditionFalse, "Unreachable", err.Error())
+				logger.V(1).Info("ToolHive List failed; D-09 atomic refresh — children untouched",
+					"kind", gvk.Kind, "namespace", ns, "error", err)
+				return ctrl.Result{}, err
+			}
+			for i := range list.Items {
+				raw = append(raw, &list.Items[i])
+			}
 		}
 	}
 
-	// ─── Step 5: Namespace filter (in-memory per D-07) + derivation ────────
-	// For each candidate ToolHive object: filter by namespace, derive the
+	// ─── Step 5: Derivation ────────────────────────────────────────────────
+	// For each candidate ToolHive object: derive the
 	// child name, read status.url (skip with EndpointUnknown if absent),
 	// normalize status.transport per D-10 (skip with InvalidTransport
 	// for unmappable values).
@@ -552,11 +538,6 @@ func (r *MCPServerDiscoveryReconciler) Reconcile(ctx context.Context, req ctrl.R
 	seenSourceName := map[string]string{} // sourceName → winning sourceNamespace (alpha-LAST under ASC)
 	nameCollisions := []string{}
 	for _, obj := range raw {
-		// Namespace filter (in-memory; cluster-scoped informer per D-07).
-		if _, want := nsSet[obj.GetNamespace()]; !want {
-			continue
-		}
-
 		sourceName := obj.GetName()
 		childName := md.Spec.Prefix + "-" + sourceName
 		ownedBy := obj.GetNamespace() + "/" + sourceName

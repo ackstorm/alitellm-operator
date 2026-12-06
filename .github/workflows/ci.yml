@@ -60,6 +60,12 @@ jobs:
           fi
           echo "chart in sync with config/crd"
 
+      # Chart scope gate: scope "namespace" must render no ClusterRole,
+      # ClusterRoleBinding or CRD, and config/crd must list every CRD
+      # (it is how those installs get them).
+      - name: Chart render check (make helm-render-check)
+        run: ./scripts/dev.sh make helm-render-check
+
   unit:
     name: Unit
     runs-on: ubuntu-latest

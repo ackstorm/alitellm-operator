@@ -15,7 +15,23 @@
 # Re-enable trigger: a dogfood install surfaces a need → add the surface
 # here + `helm-sync` regen.
 
-# installCRDs: when true (default), the chart ships every CRD in
+# scope: where the chart may create objects.
+#
+#   cluster (default)  CRDs, a ClusterRole to read ToolHive objects in every
+#                      namespace, and key Secrets in the namespaces listed in
+#                      keySecretNamespaces. One release per cluster.
+#   namespace          nothing outside the release namespace: no ClusterRole,
+#                      no ClusterRoleBinding, no CRD. One release per
+#                      namespace, as many as you need. The operator reads
+#                      ToolHive objects and writes key Secrets in its own
+#                      namespace only, and the CRDs are applied once per
+#                      cluster outside the chart (see "Install scope" in
+#                      docs/getting-started/installation.md).
+#
+# Do not mix the two scopes in one cluster.
+scope: cluster
+# installCRDs (scope "cluster" only; scope "namespace" never installs CRDs):
+# when true (default), the chart ships every CRD in
 # crd-sources/ as a managed Helm resource (rendered via templates/crds.yaml).
 # `helm upgrade` then upgrades CRDs the same way it upgrades every other
 # resource — no more manual `kubectl apply -f crds/` dance.
@@ -49,9 +65,10 @@ image:
 # RBAC in that namespace — not provisioned by this chart).
 watchNamespace: ""
 toolhive:
-  # enabled=true (default) includes the ClusterRole + ClusterRoleBinding
-  # that grants the operator read access to ToolHive MCPServer +
-  # VirtualMCPServer objects (Phase 5 D-07). Set to false on clusters
+  # enabled=true (default) grants the operator read access to ToolHive
+  # MCPServer, VirtualMCPServer and MCPRemoteProxy objects: a ClusterRole
+  # with scope "cluster", a Role in the release namespace with scope
+  # "namespace". Set to false on clusters
   # without ToolHive — the lazy informer (Phase 5 D-08) silently retries
   # when CRDs are absent. Note: with RBAC stripped, MCPServerDiscovery CRs
   # will surface Ready=False, reason=SourceUnreachable, message="ToolHive
@@ -142,8 +159,10 @@ safetyRelistInterval: ""
 #     - name: LITELLM_OPERATOR_REQUIRE_HTTPS_REMOTE
 #       value: "true"
 extraEnv: []
-# keySecretNamespaces: the namespaces a LiteLLMKey may write its key Secret to
-# (spec.secretRef.namespace). Each one gets a RoleBinding granting the operator
+# keySecretNamespaces (scope "cluster" only): the namespaces a LiteLLMKey may
+# write its key Secret to (spec.secretRef.namespace). With scope "namespace"
+# leave it empty: the operator gets the same access in its own namespace and
+# nowhere else, and a non-empty list fails the render. Each one gets a RoleBinding granting the operator
 # get/create/delete on Secrets there. Kubernetes cannot limit these verbs to
 # the Secrets the operator created, so the operator can read and delete EVERY
 # Secret in a listed namespace. A LiteLLMKey that targets an unlisted namespace reports

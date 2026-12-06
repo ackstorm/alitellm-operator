@@ -580,10 +580,16 @@ _helm-sync-check: helm-sync
 	  exit 1; \
 	fi
 
+.PHONY: helm-render-check
+helm-render-check: ## CI gate: scope "namespace" renders nothing cluster-scoped; bad values fail; config/crd lists every CRD.
+	$(call container_target,_helm-render-check)
+_helm-render-check:
+	bash scripts/helm-render-check.sh
+
 # --- deploy/kustomize snapshot ---
 
 .PHONY: deploy-kustomize-sync
-deploy-kustomize-sync: ## Regenerate deploy/kustomize/manager-rbac.yaml from config/rbac/ (operator-runtime + metrics-auth subset).
+deploy-kustomize-sync: ## Regenerate deploy/kustomize/manager-rbac.yaml from config/rbac/ (operator-runtime RBAC).
 	$(call container_target,_deploy-kustomize-sync)
 _deploy-kustomize-sync:
 	bash scripts/render-deploy-kustomize-rbac.sh

@@ -7,7 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### ⚠ BREAKING
+- **The 21 helper ClusterRoles are gone**:
+  `litellm-<kind>-{admin,editor,viewer}-role` for a2aagent, litellmconnection,
+  mcpserver, mcpserverdiscovery, model, modeldiscovery and team. The operator
+  never used them, they covered 7 of the 13 kinds, and 18 of them named
+  resources that do not exist (`models` for `litellmmodels`), so binding one
+  granted nothing. If you bound one of the three `litellmconnection` roles,
+  replace it with your own Role.
+- **The metrics RBAC is gone**: ClusterRole
+  `alitellm-operator-metrics-auth-role`, its ClusterRoleBinding
+  `alitellm-operator-metrics-auth-rolebinding` and ClusterRole
+  `alitellm-operator-metrics-reader`. `/metrics` is plain HTTP on `:8080` and
+  the operator never made a TokenReview or SubjectAccessReview, so nothing
+  used them. Scraping is unchanged.
+
 ### Added
+- **Helm value `scope: cluster | namespace`** (default `cluster`). With
+  `scope: namespace` the chart renders nothing outside the release namespace
+  (no ClusterRole, ClusterRoleBinding or CRD), so one release per namespace can
+  run side by side in a cluster. The operator then reads ToolHive objects and
+  writes `LiteLLMKey` Secrets in its own namespace only, `keySecretNamespaces`
+  must stay empty, and the CRDs are applied once per cluster from `config/crd`
+  (`kubectl apply -k`, or a Flux Kustomization). Do not mix the two scopes in
+  one cluster. See "Install scope" in `docs/getting-started/installation.md`.
 - **`LiteLLMModelDiscovery.spec.infoValues`.** Translates a text value that
   `spec.infoFrom` read, per key, to any JSON: `mode: {language: completion}`
   for a gateway that names modes its own way, or `"yes": true` to write a
@@ -29,6 +52,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See `docs/user-guide/model-discovery.md`.
 
 ### Changed
+- **`LiteLLMMCPServerDiscovery.spec.toolhive` and its `namespaces` are
+  optional.** Left out, the discovery reads its own namespace. The operator
+  now lists each named namespace separately, where it listed the whole cluster
+  and filtered; the result is the same.
+- **`LiteLLMKey.spec.secretRef.namespace` is optional.** Left out, the Secret
+  is written to the `LiteLLMKey`'s own namespace. With `scope: cluster` that
+  namespace still has to be in `keySecretNamespaces`.
 - **`LiteLLMKey.spec.models` is optional.** A key that lists no model can call
   no model: the operator sends `models: ["no-default-models"]`, because
   LiteLLM lets a teamless key with an empty list call every model. Keys that
@@ -50,6 +80,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   They took `rate()` over `$__rate_interval`, so a burst of a few expensive
   calls read as an hourly spend that never happened ($71/h shown where the
   real peak hour was $24). Each point is now the spend of the preceding hour.
+
+### Fixed
+- **`config/crd` left out the `LiteLLMModelAlias` CRD.**
+  `kubectl apply -k …/config/crd` installed 12 of the 13 CRDs; the Helm chart
+  was not affected. `make helm-render-check` now fails when a CRD is missing
+  from that bundle.
+- **The stable release notes pin the kustomize install commands to the release
+  tag** (`?ref=vX.Y.Z`); they installed whatever was on `main`.
 
 ### Added
 - **`LiteLLMModelAlias` fallbacks** — `spec.aliases[].fallbacks` lists the

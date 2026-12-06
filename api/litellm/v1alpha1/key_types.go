@@ -8,11 +8,13 @@ import metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 // Unlike SecretKeyRef it carries a namespace: the LiteLLMKey lives in the
 // operator's namespace and the Secret in the consuming service's.
 type KeySecretRef struct {
-	// Namespace of the Secret. The operator needs get/create/delete on
-	// Secrets there (Helm value keySecretNamespaces).
+	// Namespace of the Secret. Empty means the LiteLLMKey's own namespace.
+	// The operator needs get/create/delete on Secrets there: with chart
+	// scope "cluster" the namespace is listed in keySecretNamespaces, with
+	// scope "namespace" only the operator's own namespace is allowed.
 	//
-	// +kubebuilder:validation:MinLength=1
-	Namespace string `json:"namespace"`
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
 
 	// Name of the Secret. The operator creates it and refuses one it did
 	// not create.
