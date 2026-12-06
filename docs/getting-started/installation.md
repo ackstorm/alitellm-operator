@@ -61,7 +61,7 @@ status (`SourceUnreachable` on the discovery, `SecretAccessDenied` on the key).
 ### CRDs for `scope: namespace`
 
 A CRD is a cluster object, so these installs get the CRDs from the repository's
-`config/crd`, applied once per cluster. Use v0.11.0 or later: earlier tags
+`config/crd`, applied once per cluster. Use v0.10.17 or later: earlier tags
 leave `LiteLLMModelAlias` out of that bundle.
 
 By hand:
@@ -82,7 +82,7 @@ spec:
   interval: 1h
   url: https://github.com/ackstorm/alitellm-operator
   ref:
-    semver: "0.11.x"
+    semver: ">=0.10.17 <0.11.0"
 ---
 apiVersion: kustomize.toolkit.fluxcd.io/v1
 kind: Kustomization
@@ -184,7 +184,7 @@ landed with e.g.:
 ```bash
 kubectl get crd litellmmcpserverdiscoveries.litellm.ackstorm.ai \
   -o jsonpath='{.spec.versions[0].schema.openAPIV3Schema.properties.spec.required}'
-# Expected: ["prefix","refresh","type"]  (v0.11.0+)
+# Expected: ["prefix","refresh","type"]  (v0.10.17+)
 ```
 
 ### Migrating from pre-v0.3.2 installs
