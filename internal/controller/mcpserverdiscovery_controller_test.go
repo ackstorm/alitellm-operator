@@ -54,7 +54,7 @@ type stubToolHiveInformer struct {
 
 func (s *stubToolHiveInformer) IsReady() bool { return s.ready.Load() }
 
-func (s *stubToolHiveInformer) List(_ context.Context, _ schema.GroupVersionKind) (*unstructured.UnstructuredList, error) {
+func (s *stubToolHiveInformer) List(_ context.Context, _ schema.GroupVersionKind, _ string) (*unstructured.UnstructuredList, error) {
 	if v := s.listErr.Load(); v != nil {
 		if err, ok := v.(error); ok && err != nil {
 			return nil, err
@@ -683,11 +683,11 @@ func TestMCPServerDiscoveryReconciler_FilterOnPostDerivationName(t *testing.T) {
 	}
 }
 
-// TestMCPServerDiscoveryReconciler_NamespaceFilterIsInMemory locks D-07:
+// TestMCPServerDiscoveryReconciler_NamespaceFilter:
 // spec.toolhive.namespaces=[dev] → ToolHive objects in dev AND prod →
-// only dev becomes a child. Filter is in-memory at reconcile time;
-// informer stays cluster-scoped.
-func TestMCPServerDiscoveryReconciler_NamespaceFilterIsInMemory(t *testing.T) {
+// only dev becomes a child. The reconciler lists the named namespaces
+// only.
+func TestMCPServerDiscoveryReconciler_NamespaceFilter(t *testing.T) {
 	ctx := context.Background()
 	const mdName = "ns-filter-inmem"
 	const thNameDev = "tool-ns-dev"
@@ -712,7 +712,43 @@ func TestMCPServerDiscoveryReconciler_NamespaceFilterIsInMemory(t *testing.T) {
 
 	children := pollMCPServerDiscoveryChildren(t, ctx, mdName, 1, 30*time.Second)
 	if len(children) != 1 {
-		t.Fatalf("expected 1 child (dev only via in-memory namespace filter), got %d", len(children))
+		t.Fatalf("expected 1 child (dev only), got %d", len(children))
+	}
+}
+
+// TestMCPServerDiscoveryReconciler_EmptyNamespaces_OwnNamespace: with no
+// spec.toolhive.namespaces the discovery reads its own namespace and no
+// other. This is the whole contract of chart scope "namespace".
+func TestMCPServerDiscoveryReconciler_EmptyNamespaces_OwnNamespace(t *testing.T) {
+	ctx := context.Background()
+	const mdName = "ns-default-own"
+	const thOwn = "tool-own-ns"
+	const thOther = "tool-other-ns"
+
+	ensureNoMCPServerDiscovery(t, ctx, mdName)
+	ensureNoToolhiveObject(t, ctx, toolhive.MCPServerGVK, WatchNamespace, thOwn)
+	ensureNoToolhiveObject(t, ctx, toolhive.MCPServerGVK, "dev", thOther)
+	t.Cleanup(func() {
+		ensureNoMCPServerDiscovery(t, context.Background(), mdName)
+		ensureNoToolhiveObject(t, context.Background(), toolhive.MCPServerGVK, WatchNamespace, thOwn)
+		ensureNoToolhiveObject(t, context.Background(), toolhive.MCPServerGVK, "dev", thOther)
+	})
+
+	createToolhiveMCPServer(t, ctx, WatchNamespace, thOwn, "https://own.example.com", "http")
+	createToolhiveMCPServer(t, ctx, "dev", thOther, "https://other.example.com", "http")
+
+	md := msDiscSampleCR(mdName, nil)
+	if err := k8sClient.Create(ctx, md); err != nil {
+		t.Fatalf("create MCPServerDiscovery: %v", err)
+	}
+
+	children := pollMCPServerDiscoveryChildren(t, ctx, mdName, 1, 30*time.Second)
+	if len(children) != 1 || children[0].Name != mdName+"-"+thOwn {
+		names := make([]string, 0, len(children))
+		for _, c := range children {
+			names = append(names, c.Name)
+		}
+		t.Fatalf("children: got %v, want only %s", names, mdName+"-"+thOwn)
 	}
 }
 

@@ -33,6 +33,74 @@ helm install alitellm-operator \
 under `templates/` (with `helm.sh/resource-policy: keep`) so upgrades
 roll CRDs forward and `helm uninstall` preserves any CRs you authored.
 
+## Install scope
+
+The chart value `scope` decides where the chart may create objects. Choose
+one per cluster and do not mix the two.
+
+|                              | `scope: cluster` (default)                         | `scope: namespace`                                        |
+|------------------------------|----------------------------------------------------|-----------------------------------------------------------|
+| Releases per cluster         | one                                                | one per namespace, as many as you need                    |
+| CRDs                         | installed by the chart (`installCRDs`)             | never installed; apply them once per cluster (below)      |
+| Cluster-wide objects         | ToolHive reader ClusterRole, key-secrets ClusterRole | none: no ClusterRole, ClusterRoleBinding or CRD          |
+| ToolHive discovery reads     | any namespace                                      | the release namespace only                                |
+| `LiteLLMKey` Secrets         | the namespaces in `keySecretNamespaces`            | the release namespace only; `keySecretNamespaces` must stay empty |
+
+```bash
+helm install alitellm-operator \
+  oci://ghcr.io/ackstorm/charts/alitellm-operator \
+  --namespace customer-a --create-namespace --set scope=namespace
+```
+
+With `scope: namespace` nothing leaves the namespace. Leave
+`LiteLLMMCPServerDiscovery.spec.toolhive.namespaces` and
+`LiteLLMKey.spec.secretRef.namespace` empty: both mean the CR's own namespace.
+A CR that names another namespace is refused by Kubernetes and says so in its
+status (`SourceUnreachable` on the discovery, `SecretAccessDenied` on the key).
+
+### CRDs for `scope: namespace`
+
+A CRD is a cluster object, so these installs get the CRDs from the repository's
+`config/crd`, applied once per cluster. Use v0.11.0 or later: earlier tags
+leave `LiteLLMModelAlias` out of that bundle.
+
+By hand:
+
+```bash
+kubectl apply -k "https://github.com/ackstorm/alitellm-operator/config/crd?ref=v<X.Y.Z>"
+```
+
+With Flux, following the release tags the same way the chart does:
+
+```yaml
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: alitellm-operator
+  namespace: flux-system
+spec:
+  interval: 1h
+  url: https://github.com/ackstorm/alitellm-operator
+  ref:
+    semver: "0.11.x"
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: alitellm-operator-crds
+  namespace: flux-system
+spec:
+  interval: 1h
+  path: ./config/crd
+  prune: false          # removing this object must never delete the CRDs and every CR
+  sourceRef:
+    kind: GitRepository
+    name: alitellm-operator
+```
+
+The CRDs must be at least as new as the newest operator in the cluster:
+upgrade them before the operators.
+
 ## Kustomize — local clone (alternative)
 
 ```bash
@@ -56,15 +124,16 @@ production-suitable for a small dogfood cluster.
 
 | Value                          | Default                                       | Notes                                                                                          |
 |--------------------------------|-----------------------------------------------|------------------------------------------------------------------------------------------------|
-| `installCRDs`                  | `true`                                        | Set `false` when CRDs are managed out-of-band (Flux/ArgoCD CRD reconciler).                    |
+| `scope`                        | `cluster`                                     | `cluster` or `namespace`: where the chart may create objects. See [Install scope](#install-scope). |
+| `installCRDs`                  | `true`                                        | `scope: cluster` only. Set `false` when CRDs are managed out-of-band (Flux/ArgoCD CRD reconciler). `scope: namespace` never installs CRDs. |
 | `image.repo`                   | `ghcr.io/ackstorm/alitellm-operator`          | Container image.                                                                               |
 | `image.tag`                    | matches chart `appVersion`                    | Auto-bumped by release CI; see [Releases](https://github.com/ackstorm/alitellm-operator/releases). |
 | `image.pullPolicy`             | `IfNotPresent`                                |                                                                                                |
 | `watchNamespace`               | `""` → install namespace                      | Single namespace the operator reconciles; CRs elsewhere are ignored (SCOPE-04). Empty defaults to the install namespace (`.Release.Namespace`) so RBAC, the leader-election lease, and `LiteLLMConnection/default` stay co-located. Set explicitly only to watch a *different* namespace — you must then provision matching RBAC there (this chart binds RBAC in the install namespace). |
-| `toolhive.enabled`             | `true`                                        | Enables the ClusterRole granting read on ToolHive `MCPServer` / `VirtualMCPServer` / `MCPRemoteProxy`. |
+| `toolhive.enabled`             | `true`                                        | Grants read on ToolHive `MCPServer` / `VirtualMCPServer` / `MCPRemoteProxy`: a ClusterRole with `scope: cluster`, a Role in the release namespace with `scope: namespace`. |
 | `metrics.serviceMonitor.enabled` | `false`                                     | Set `true` when prometheus-operator is installed; renders the ServiceMonitor stub.             |
 | `safetyRelistInterval`         | `""` (operator default `10m`)                 | Per-reconciler vanish-probe cadence. Maps to `LITELLM_OPERATOR_SAFETY_RELIST_INTERVAL`. Floor 5s. |
-| `keySecretNamespaces`          | `[]`                                          | Namespaces a `LiteLLMKey` may write its key Secret to. Each gets a RoleBinding granting the operator `get`/`create`/`delete` on Secrets there. See [LiteLLMKey](../user-guide/key.md). |
+| `keySecretNamespaces`          | `[]`                                          | `scope: cluster` only. Namespaces a `LiteLLMKey` may write its key Secret to. Each gets a RoleBinding granting the operator `get`/`create`/`delete` on Secrets there. With `scope: namespace` a non-empty list fails the render. See [LiteLLMKey](../user-guide/key.md). |
 | `extraEnv`                     | `[]`                                          | Extra `{name, value}` env entries on the manager container.                                    |
 | `resources`                    | unset → kustomize defaults                    | Manager container CPU / memory.                                                                |
 
@@ -115,7 +184,7 @@ landed with e.g.:
 ```bash
 kubectl get crd litellmmcpserverdiscoveries.litellm.ackstorm.ai \
   -o jsonpath='{.spec.versions[0].schema.openAPIV3Schema.properties.spec.required}'
-# Expected: ["prefix","refresh","toolhive","type"]  (v0.3.0+)
+# Expected: ["prefix","refresh","type"]  (v0.11.0+)
 ```
 
 ### Migrating from pre-v0.3.2 installs

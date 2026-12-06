@@ -14,6 +14,7 @@ resources:
 - bases/litellm.ackstorm.ai_litellmaccessgroups.yaml
 - bases/litellm.ackstorm.ai_litellmmodelgroupbudgets.yaml
 - bases/litellm.ackstorm.ai_litellmkeys.yaml
+- bases/litellm.ackstorm.ai_litellmmodelaliases.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

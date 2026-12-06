@@ -58,7 +58,8 @@ CRDs, and config are original ACKstorm material.
 ```
 
 Owned CRDs (13 — the exhaustive set e2e `AC-N1` asserts in
-`test/e2e/scope_test.go`; adding a kind without updating that set fails e2e):
+`test/e2e/scope_test.go`; adding a kind without updating that set fails e2e,
+and one missing from `config/crd/kustomization.yaml` fails `make helm-render-check`):
 `LiteLLMTeam`, `LiteLLMModel`, `LiteLLMModelDiscovery`, `LiteLLMModelAlias`,
 `LiteLLMMCPServer`, `LiteLLMMCPServerDiscovery`, `LiteLLMMCPToolset`,
 `LiteLLMA2AAgent`, `LiteLLMGuardRail`, `LiteLLMConnection`,
@@ -124,6 +125,7 @@ alitellm-operator/
 | Release tooling (goreleaser, signing)  | `.goreleaser.yml` + `release.yml` workflow |
 | Publication / first-push procedure     | `PUBLISH.md`                             |
 | Helm chart values + defaults           | `deploy/helm/alitellm-operator/values.yaml` |
+| Chart install scope (`scope: cluster \| namespace`) | `docs/getting-started/installation.md` § "Install scope"; `templates/scope-namespace.yaml`; "Chart scope" under Repository-specific patterns |
 | API reference rendering                | `docs/Makefile` (`gen-crd-ref-docs`) + `docs/.crd-ref-docs.yaml` |
 | Docs site, mkdocs, mike, gh-pages flow | `references/docs/documentation.md`       |
 | CI / PR / release lifecycle (push/PR matrix) | `references/docs/workflow.md`        |
@@ -161,6 +163,10 @@ gitleaks over the pushed commits (allowlist: `.gitleaks.toml`). The repo
 installs no hook of its own; CI is the gate for everything else.
 
 Detail and tradeoffs: `references/docs/workflow.md`.
+
+The Lint job also runs two chart gates: `make helm-sync-check` (chart in sync
+with kustomize) and `make helm-render-check` (chart `scope: namespace` renders
+nothing cluster-scoped; `config/crd` lists every CRD).
 
 ## Toolchain — host has NO Go (always Docker)
 
@@ -1643,7 +1649,43 @@ LiteLLM refuses as `null`, unlike budget and limits. Measured on 1.106.0 and
 1.111.0-dev.4; e2e `KEY-02` and `TestKey_AllowedRoutes_SetAndCleared` guard it
 (the mock 400s a null too).
 
+### ❌ Adding a CRD without listing it in `config/crd/kustomization.yaml`
+```bash
+kubectl apply -k "https://github.com/ackstorm/alitellm-operator/config/crd?ref=v0.10.16"
+# 12 CRDs created; LiteLLMModelAlias missing, no error
+```
+✅ Add `- bases/litellm.ackstorm.ai_<plural>.yaml` to `config/crd/kustomization.yaml`
+with the new kind. `make helm-render-check` compares the bundle with
+`config/crd/bases` and fails on a gap.
+WHY IT WENT UNSEEN: the Helm chart copies the CRD files by glob (`make
+helm-sync`), so every chart install had all 13. With chart `scope: namespace`
+the chart installs no CRD and `config/crd` is the only way they get into a
+cluster (`kubectl apply -k`, or a Flux Kustomization).
+
 ## Repository-specific patterns
+
+- **Chart scope: `scope: cluster | namespace`, enforced by RBAC, not by the
+  binary.** `namespace` renders nothing outside the release namespace: no
+  ClusterRole, ClusterRoleBinding or CRD (`make helm-render-check`). Several
+  such releases run in one cluster, one per namespace; the two scopes are never
+  mixed in a cluster, and the cluster-scope objects keep fixed names (one such
+  release per cluster). The operator has NO scope flag: with `namespace` it
+  simply holds Roles, so a CR that reaches outside gets a 403 and reports it
+  (`SourceUnreachable`, `SecretAccessDenied`). Rules that follow:
+  - A NEW cluster-scoped or cross-namespace chart object is gated on
+    `eq .Values.scope "cluster"` and gets its namespaced counterpart in
+    `templates/scope-namespace.yaml` (hand-written; the ToolHive ClusterRole's
+    condition is added by `scripts/kustomize-to-helm.sh`).
+  - Never issue a cluster-wide List or watch. ToolHive objects are listed per
+    namespace (`toolhive.Informer.List(ctx, gvk, namespace)`); a namespaced
+    Role cannot answer a cluster-wide one.
+  - `spec.toolhive.namespaces` and `LiteLLMKey.spec.secretRef.namespace` are
+    optional and mean the CR's own namespace when empty.
+  - `installCRDs` and `keySecretNamespaces` apply to `cluster` only; the second
+    fails the render with `namespace`, where the key-secrets Role is always on.
+  - No metrics-auth RBAC: `/metrics` is plain HTTP (`SecureServing: false`,
+    `cmd/main.go`). Authenticated metrics would need TokenReview and
+    SubjectAccessReview, which have no namespaced form.
 
 - **`mcp_toolsets` is always `[]` on a team, and toolsets are not grantable
   through the operator.** LiteLLM's toolset check is fail-CLOSED ("granted is

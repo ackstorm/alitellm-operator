@@ -158,14 +158,14 @@ spec:
                     type: string
                   namespace:
                     description: |-
-                      Namespace of the Secret. The operator needs get/create/delete on
-                      Secrets there (Helm value keySecretNamespaces).
-                    minLength: 1
+                      Namespace of the Secret. Empty means the LiteLLMKey's own namespace.
+                      The operator needs get/create/delete on Secrets there: with chart
+                      scope "cluster" the namespace is listed in keySecretNamespaces, with
+                      scope "namespace" only the operator's own namespace is allowed.
                     type: string
                 required:
                 - key
                 - name
-                - namespace
                 type: object
                 x-kubernetes-validations:
                 - message: secretRef is immutable

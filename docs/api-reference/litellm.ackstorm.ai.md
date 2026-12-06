@@ -439,7 +439,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `namespace` _string_ | Namespace of the Secret. The operator needs get/create/delete on<br />Secrets there (Helm value keySecretNamespaces). |  | MinLength: 1 <br /> |
+| `namespace` _string_ | Namespace of the Secret. Empty means the LiteLLMKey's own namespace.<br />The operator needs get/create/delete on Secrets there: with chart<br />scope "cluster" the namespace is listed in keySecretNamespaces, with<br />scope "namespace" only the operator's own namespace is allowed. |  |  |
 | `name` _string_ | Name of the Secret. The operator creates it and refuses one it did<br />not create. |  | MinLength: 1 <br /> |
 | `key` _string_ | Key is the entry inside the Secret's data that holds the key value. |  | MinLength: 1 <br /> |
 
@@ -853,8 +853,9 @@ rule documents intent and survives any future Enum expansion).
 
 Per Phase 5 D-04 (and MSDISC-04 specifically): MCPServerDiscovery has
 NO upstream-credential reference field. ToolHive reads are authorized
-via the operator's cluster-scoped ServiceAccount RBAC (Phase 5 D-07,
-config/rbac/toolhive_clusterrole.yaml). This is a SCHEMA-LEVEL
+via the operator's ServiceAccount RBAC: a ClusterRole with chart scope
+"cluster" (config/rbac/toolhive_clusterrole.yaml), a Role in the release
+namespace with scope "namespace". This is a SCHEMA-LEVEL
 prohibition — the field is structurally absent.
 
 The Discovery finalizer is `mcpserverdiscoveries.litellm.ackstorm.ai/
@@ -1385,8 +1386,8 @@ MSDISC-01 narrows spec.type to {toolhive} via the Enum marker. MSDISC-04
 (no upstream-credential reference field — schema-level prohibition) is
 structurally enforced by the *absence* of any such field. MSDISC-05
 (refresh.interval 1m floor) is enforced via CEL XValidation on the
-resource root. MSDISC-14 (toolhive sub-block presence + minItems=1 on
-namespaces) is enforced at the schema level.
+resource root. The toolhive sub-block and its namespaces are optional:
+an empty list means the discovery's own namespace.
 
 
 
@@ -1397,7 +1398,7 @@ _Appears in:_
 | --- | --- | --- | --- |
 | `prefix` _string_ | Prefix is the lowercase DNS-1123 label prepended to every<br />generated child MCPServer's metadata.name (final K8s shape:<br />`<prefix>-<source-name>`; final LiteLLM wire shape:<br />`<prefix>.<source-name>` — see internal/litellm/sanitize.go).<br />Mirrors LiteLLMModelDiscovery.spec.prefix exactly for<br />cross-discovery-kind symmetry.<br />FIX4.txt H-2 (v0.3.0 breaking change): pre-v0.3.0 children were<br />named `<discovery-name>.<source-namespace>.<source-name>` (three<br />dotted components). v0.3.0 drops the source-namespace component<br />entirely; cross-discovery name disambiguation is the user's job<br />via this `prefix` field. The operator no longer auto-disambiguates<br />— name collisions inside a single discovery surface as a<br />`NameCollision=True` status condition and the second occurrence<br />is dropped (loud-fail, not silent-merge).<br />MaxLength=30 caps the prefix, but the final child name is<br />`<prefix>-<source-name>` and the source name can itself be up to 63<br />chars, so the combined name can still exceed the 63-char DNS-1123 label<br />budget. The reconciler enforces the 63-char limit at child-name<br />construction (M-B7): over-budget candidates are skipped with<br />reason=InvalidDiscoveredName rather than failing K8s admission. |  | MaxLength: 30 <br />MinLength: 1 <br />Pattern: `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$` <br />Required: \{\} <br /> |
 | `type` _string_ | Type discriminates the upstream Discovery source. In v1alpha1 the<br />ONLY allowed value is `toolhive`. The Enum marker below admits<br />nothing else; future Discovery sources (e.g. an A2A-side directory,<br />a Kubernetes-API-server-side scan) would expand this Enum without<br />breaking the existing schema (additive Enum values are non-breaking).<br />MSDISC-01 enforces this at admission. |  | Enum: [toolhive] <br />Required: \{\} <br /> |
-| `toolhive` _[MCPServerDiscoveryToolhive](#mcpserverdiscoverytoolhive)_ | Toolhive carries the toolhive-specific configuration sub-block.<br />Required because in v1alpha1 `spec.type` is always `toolhive`; a<br />future discriminator-aware schema (when other Discovery sources<br />land) will gate this with a CEL XValidation rule similar to<br />ModelDiscovery's per-provider matrix. |  | Required: \{\} <br /> |
+| `toolhive` _[MCPServerDiscoveryToolhive](#mcpserverdiscoverytoolhive)_ | Toolhive carries the toolhive-specific configuration sub-block.<br />Optional: left out, the discovery reads every kind in its own<br />namespace. |  |  |
 | `params` _[RawExtension](https://kubernetes.io/docs/reference/generated/kubernetes-api/v/#rawextension-runtime-pkg)_ | Params is a pass-through bag of fields PROPAGATED VERBATIM into<br />every generated child MCPServer's spec.params (AC-SEC4-PROPAGATE).<br />Discovery does NOT perform substitution itself; the Phase 5 MCPServer<br />reconciler substitutes them on the child's own reconcile (§5.2).<br />Any JSON object is accepted (x-kubernetes-preserve-unknown-fields:<br />true). String-typed leaves may carry \{\{NAME\}\} placeholders matched<br />against spec.secrets[] on the child's reconcile. |  |  |
 | `secrets` _[SecretSubstitution](#secretsubstitution) array_ | Secrets is the substitution map PROPAGATED verbatim into every<br />generated child MCPServer's spec.secrets[] (AC-SEC4-PROPAGATE).<br />Discovery does NOT perform substitution itself — the propagated<br />entries ride along and the Phase 5 MCPServer reconciler substitutes<br />them on the child's own reconcile.<br />MSDisc has NO field for upstream-source credentials — ToolHive<br />reads are authorized via the operator's cluster-scoped<br />ServiceAccount RBAC (config/rbac/toolhive_clusterrole.yaml) per<br />Phase 5 D-07. MSDISC-04 makes the schema-level prohibition<br />load-bearing — credentials for the upstream source and credentials<br />for inference MUST be expressed via DIFFERENT mechanisms (cluster<br />RBAC vs spec.secrets[]). |  |  |
 | `filters` _[MCPServerDiscoveryFilters](#mcpserverdiscoveryfilters)_ | Filters narrows the post-derivation candidate set via RE2<br />include/exclude patterns matched against the generated child name<br />`<spec.prefix>-<source-name>` (v0.3.0 breaking change; pre-v0.3.0<br />used a dotted three-part name). Empty (absent) Filters means<br />"no filtering" (every discovered ToolHive object becomes a<br />candidate).<br />Per spec §6.5: include FIRST (strict — empty match-set surfaces<br />as Ready=False, reason=UpstreamInvalid), then exclude (lenient —<br />empty match-set is fine). The reconciler in enforces<br />the order; this CRD type only carries the patterns. |  |  |
@@ -1461,9 +1462,8 @@ _Appears in:_
 MCPServerDiscoveryToolhive carries the toolhive-source-specific
 configuration. Per Phase 5 D-06: the ToolHive API group is
 `toolhive.stacklok.dev/v1beta1` (NOT the autoconfig-divergent
-v1alpha1); the informer is cluster-scoped per kind (D-07);
-`Namespaces[]` is an in-memory filter on event handlers — no
-informer reconfig on live namespace-list change.
+v1alpha1); the reconciler lists each namespace in `Namespaces[]` at
+every refresh.
 
 
 
@@ -1472,7 +1472,7 @@ _Appears in:_
 
 | Field | Description | Default | Validation |
 | --- | --- | --- | --- |
-| `namespaces` _string array_ | Namespaces enumerates the Kubernetes namespaces from which<br />ToolHive `MCPServer` / `VirtualMCPServer` / `MCPRemoteProxy`<br />objects should be considered for discovery. ToolHive objects in<br />OTHER namespaces are silently ignored.<br />MUST contain at least one entry (MinItems=1). Each entry MUST be<br />a non-empty DNS-1123-friendly string (MinLength=1); CRD-layer<br />validation does NOT enforce DNS-1123 format because the cluster's<br />own namespace creation already enforces that contract. |  | MinItems: 1 <br />Required: \{\} <br /> |
+| `namespaces` _string array_ | Namespaces enumerates the Kubernetes namespaces from which<br />ToolHive `MCPServer` / `VirtualMCPServer` / `MCPRemoteProxy`<br />objects should be considered for discovery. ToolHive objects in<br />OTHER namespaces are ignored. Empty means the discovery's own<br />namespace.<br />The operator lists each namespace separately, so it needs read<br />access there: every namespace with chart scope "cluster", only its<br />own with scope "namespace". |  | items:MinLength: 1 <br /> |
 | `kinds` _string array_ | Kinds enumerates the ToolHive resource kinds to watch. Defaults<br />to all three of `MCPServer`, `VirtualMCPServer` and<br />`MCPRemoteProxy` (spec §6.5, extended with MCPRemoteProxy). A user<br />who wants Discovery limited to one kind (e.g. only `MCPServer`)<br />specifies a singleton list.<br />Empty list is REJECTED at admission via the Enum constraint on<br />each item — but the default ensures the omitted-field case is<br />"watch all", not "watch nothing". | [MCPServer VirtualMCPServer MCPRemoteProxy] | items:Enum: [MCPServer VirtualMCPServer MCPRemoteProxy] <br /> |
 
 

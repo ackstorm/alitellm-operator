@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 #
 # Renders deploy/kustomize/manager-rbac.yaml — a snapshot of the
-# operator-runtime + metrics-auth subset of config/rbac/ assembled into
-# a single multi-document YAML.
+# operator-runtime RBAC of config/rbac/ assembled into a single
+# multi-document YAML.
 #
 # Why this script exists:
 #   kustomize forbids referencing raw YAML files from outside the
@@ -32,16 +32,6 @@
 #       - leader_election_role_binding.yaml
 #       - toolhive_clusterrole.yaml     (ToolHive MCPServer read,
 #                                        Phase 5 D-07)
-#       - metrics_auth_role.yaml        (TokenReview/SubjectAccessReview
-#                                        for authenticated /metrics)
-#       - metrics_auth_role_binding.yaml
-#
-#   EXCLUDED:
-#     - metrics_reader_role.yaml        (caller-side /metrics scrape grant)
-#     - litellm_<crd>_{admin,editor,viewer}_role.yaml  (21 personas;
-#                                        kubebuilder scaffolds for
-#                                        cluster-admin delegation, not
-#                                        consumed by the operator)
 #
 # Adding a new RBAC source file the operator needs?
 #   1. Drop the YAML into config/rbac/ (or wherever kubebuilder put it)
@@ -65,8 +55,6 @@ RBAC_SOURCES=(
     leader_election_role.yaml
     leader_election_role_binding.yaml
     toolhive_clusterrole.yaml
-    metrics_auth_role.yaml
-    metrics_auth_role_binding.yaml
 )
 
 # Sanity-check every source file exists before writing anything.
@@ -95,7 +83,7 @@ mkdir -p "$(dirname "${OUT_FILE}")"
 # Regenerate: make deploy-kustomize-sync
 # Drift gate: make deploy-kustomize-sync-check
 #
-# This bundle aggregates the operator-runtime + metrics-auth RBAC files
+# This bundle aggregates the operator-runtime RBAC files
 # from config/rbac/ into a single multi-document YAML that
 # deploy/kustomize/kustomization.yaml references directly. See the
 # generator script for the rationale and inclusion criteria.

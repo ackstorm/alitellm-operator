@@ -21,6 +21,9 @@ spec:
   deletionPolicy: Delete           # Orphan (default) | Delete
 ```
 
+`secretRef.namespace` is optional: left out, the Secret is written to the
+`LiteLLMKey`'s own namespace.
+
 The service reads the key from the Secret:
 
 ```yaml
@@ -98,7 +101,13 @@ keySecretNamespaces: [billing, search]
 
 Each listed namespace gets a RoleBinding that grants the operator `get`,
 `create` and `delete` on Secrets. A `LiteLLMKey` that targets a namespace not
-on the list reports `Ready=False`, reason `SecretAccessDenied`.
+on the list reports `Ready=False`, reason `SecretAccessDenied`. The operator's
+own namespace is not special: list it too if keys write there.
+
+With chart `scope: namespace` there is nothing to list. The operator gets the
+same three verbs in its own namespace and nowhere else, a `LiteLLMKey` can only
+write there, and a non-empty `keySecretNamespaces` fails the render. See
+[Install scope](../getting-started/installation.md#install-scope).
 
 !!! warning "The operator can read and delete every Secret in a listed namespace"
     Kubernetes cannot limit `get`, `create` or `delete` to the Secrets the
@@ -149,7 +158,7 @@ Two debugging switches break that rule and must stay off wherever real keys exis
 | `Synced` | The key exists in LiteLLM with the declared settings. |
 | `LiteLLMUnavailable` | The `LiteLLMConnection` is not ready. |
 | `LiteLLMRejected` | LiteLLM refused the request. With `general_settings.disable_custom_api_keys: true` on the proxy, every `LiteLLMKey` ends here. |
-| `SecretAccessDenied` | The target namespace is not in `keySecretNamespaces`. |
+| `SecretAccessDenied` | The target namespace is not in `keySecretNamespaces` (`scope: cluster`), or is not the operator's own (`scope: namespace`). |
 | `SecretNotOwned` | The target Secret exists and was not created for this `LiteLLMKey`. |
 | `Conflict` | Another key, not created by the operator, holds the alias. |
 

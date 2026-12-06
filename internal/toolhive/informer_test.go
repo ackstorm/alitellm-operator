@@ -243,7 +243,7 @@ func TestInformer_StartsWithoutToolhiveCRDs(t *testing.T) {
 		t.Fatal("expected IsReady=false when toolhive CRDs are absent")
 	}
 
-	_, err := inf.List(ctx, toolhive.MCPServerGVK)
+	_, err := inf.List(ctx, toolhive.MCPServerGVK, "dev")
 	if !errors.Is(err, toolhive.ErrNotReady) {
 		t.Fatalf("expected ErrNotReady, got: %v", err)
 	}
@@ -303,7 +303,7 @@ func TestInformer_LazyRetryRegistersOnCRDInstall(t *testing.T) {
 	}
 
 	// List should return an empty (but non-nil) list.
-	list, err := inf.List(ctx, toolhive.MCPServerGVK)
+	list, err := inf.List(ctx, toolhive.MCPServerGVK, "dev")
 	if err != nil {
 		t.Fatalf("List after Ready: %v", err)
 	}
@@ -394,7 +394,7 @@ func TestInformer_ListReturnsLiveObjects(t *testing.T) {
 	var seen *unstructured.UnstructuredList
 	if err := wait.PollUntilContextTimeout(ctx, 200*time.Millisecond, 15*time.Second, true,
 		func(_ context.Context) (bool, error) {
-			list, lerr := inf.List(ctx, toolhive.MCPServerGVK)
+			list, lerr := inf.List(ctx, toolhive.MCPServerGVK, "dev")
 			if lerr != nil {
 				return false, nil
 			}
@@ -412,6 +412,15 @@ func TestInformer_ListReturnsLiveObjects(t *testing.T) {
 	}
 	if got := seen.Items[0].GetNamespace(); got != "dev" {
 		t.Fatalf("List returned wrong namespace: ns=%q", got)
+	}
+
+	// List is per namespace: the same object must not show up elsewhere.
+	other, err := inf.List(ctx, toolhive.MCPServerGVK, "default")
+	if err != nil {
+		t.Fatalf("List in another namespace: %v", err)
+	}
+	if len(other.Items) != 0 {
+		t.Fatalf("List(default) returned %d objects from namespace dev", len(other.Items))
 	}
 
 	cancel()

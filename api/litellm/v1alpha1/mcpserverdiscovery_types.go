@@ -21,8 +21,8 @@ import (
 // (no upstream-credential reference field — schema-level prohibition) is
 // structurally enforced by the *absence* of any such field. MSDISC-05
 // (refresh.interval 1m floor) is enforced via CEL XValidation on the
-// resource root. MSDISC-14 (toolhive sub-block presence + minItems=1 on
-// namespaces) is enforced at the schema level.
+// resource root. The toolhive sub-block and its namespaces are optional:
+// an empty list means the discovery's own namespace.
 type MCPServerDiscoverySpec struct {
 	// Prefix is the lowercase DNS-1123 label prepended to every
 	// generated child MCPServer's metadata.name (final K8s shape:
@@ -66,13 +66,11 @@ type MCPServerDiscoverySpec struct {
 	Type string `json:"type"`
 
 	// Toolhive carries the toolhive-specific configuration sub-block.
-	// Required because in v1alpha1 `spec.type` is always `toolhive`; a
-	// future discriminator-aware schema (when other Discovery sources
-	// land) will gate this with a CEL XValidation rule similar to
-	// ModelDiscovery's per-provider matrix.
+	// Optional: left out, the discovery reads every kind in its own
+	// namespace.
 	//
-	// +kubebuilder:validation:Required
-	Toolhive MCPServerDiscoveryToolhive `json:"toolhive"`
+	// +optional
+	Toolhive MCPServerDiscoveryToolhive `json:"toolhive,omitempty"`
 
 	// Params is a pass-through bag of fields PROPAGATED VERBATIM into
 	// every generated child MCPServer's spec.params (AC-SEC4-PROPAGATE).
@@ -132,24 +130,23 @@ type MCPServerDiscoverySpec struct {
 // MCPServerDiscoveryToolhive carries the toolhive-source-specific
 // configuration. Per Phase 5 D-06: the ToolHive API group is
 // `toolhive.stacklok.dev/v1beta1` (NOT the autoconfig-divergent
-// v1alpha1); the informer is cluster-scoped per kind (D-07);
-// `Namespaces[]` is an in-memory filter on event handlers — no
-// informer reconfig on live namespace-list change.
+// v1alpha1); the reconciler lists each namespace in `Namespaces[]` at
+// every refresh.
 type MCPServerDiscoveryToolhive struct {
 	// Namespaces enumerates the Kubernetes namespaces from which
 	// ToolHive `MCPServer` / `VirtualMCPServer` / `MCPRemoteProxy`
 	// objects should be considered for discovery. ToolHive objects in
-	// OTHER namespaces are silently ignored.
+	// OTHER namespaces are ignored. Empty means the discovery's own
+	// namespace.
 	//
-	// MUST contain at least one entry (MinItems=1). Each entry MUST be
-	// a non-empty DNS-1123-friendly string (MinLength=1); CRD-layer
-	// validation does NOT enforce DNS-1123 format because the cluster's
-	// own namespace creation already enforces that contract.
+	// The operator lists each namespace separately, so it needs read
+	// access there: every namespace with chart scope "cluster", only its
+	// own with scope "namespace".
 	//
-	// +kubebuilder:validation:Required
-	// +kubebuilder:validation:MinItems=1
+	// +kubebuilder:validation:items:MinLength=1
+	// +optional
 	// +listType=atomic
-	Namespaces []string `json:"namespaces"`
+	Namespaces []string `json:"namespaces,omitempty"`
 
 	// Kinds enumerates the ToolHive resource kinds to watch. Defaults
 	// to all three of `MCPServer`, `VirtualMCPServer` and
@@ -476,8 +473,9 @@ type MCPServerFailedCandidate struct {
 //
 // Per Phase 5 D-04 (and MSDISC-04 specifically): MCPServerDiscovery has
 // NO upstream-credential reference field. ToolHive reads are authorized
-// via the operator's cluster-scoped ServiceAccount RBAC (Phase 5 D-07,
-// config/rbac/toolhive_clusterrole.yaml). This is a SCHEMA-LEVEL
+// via the operator's ServiceAccount RBAC: a ClusterRole with chart scope
+// "cluster" (config/rbac/toolhive_clusterrole.yaml), a Role in the release
+// namespace with scope "namespace". This is a SCHEMA-LEVEL
 // prohibition — the field is structurally absent.
 //
 // The Discovery finalizer is `mcpserverdiscoveries.litellm.ackstorm.ai/
