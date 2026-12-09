@@ -1,0 +1,23 @@
+# alitellm-operator-lite release image: goreleaser provides the prebuilt
+# binary and config/crd/bases (extra_files). Local builds use Dockerfile.lite.
+
+# Control-plane binaries. Same versions as Dockerfile.devtools
+# (SETUP_ENVTEST_VERSION, ENVTEST_K8S_VERSION): bump them together.
+FROM --platform=$BUILDPLATFORM golang:1.27.4 AS k8s
+ARG TARGETARCH
+ARG SETUP_ENVTEST_VERSION=release-0.19
+ARG K8S_VERSION=1.31.0
+RUN go install sigs.k8s.io/controller-runtime/tools/setup-envtest@${SETUP_ENVTEST_VERSION} \
+ && dir="$(setup-envtest use ${K8S_VERSION} --os linux --arch ${TARGETARCH} --bin-dir /tmp/envtest -p path)" \
+ && mkdir -p /k8s /data \
+ && cp "$dir/kube-apiserver" "$dir/etcd" /k8s/
+
+FROM gcr.io/distroless/static:nonroot
+COPY alitellm-operator-lite /alitellm-operator-lite
+COPY --from=k8s /k8s /k8s
+COPY --from=k8s --chown=65532:65532 /data /data
+COPY config/crd/bases /crds
+ENV KUBEBUILDER_ASSETS=/k8s
+USER 65532:65532
+VOLUME /data
+ENTRYPOINT ["/alitellm-operator-lite"]
