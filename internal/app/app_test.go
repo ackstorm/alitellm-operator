@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package main
+package app
 
 import "testing"
 
@@ -19,9 +19,9 @@ func TestValidateWatchNamespace(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateWatchNamespace(tt.ns)
+			err := ValidateWatchNamespace(tt.ns)
 			if (err != nil) != tt.wantErr {
-				t.Errorf("validateWatchNamespace(%q) err=%v, wantErr=%v", tt.ns, err, tt.wantErr)
+				t.Errorf("ValidateWatchNamespace(%q) err=%v, wantErr=%v", tt.ns, err, tt.wantErr)
 			}
 		})
 	}

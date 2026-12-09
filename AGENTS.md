@@ -624,7 +624,7 @@ prevention. It rejects only cloud-metadata (`169.254.169.254`,
 `*.localhost` names), and link-local hosts plus structural problems
 (non-http(s) scheme, userinfo, query, fragment). The discovery HTTP client
 applies the same host check to every redirect (`providers.CheckRedirect`,
-wired in `cmd/main.go`). Private RFC1918 and `*.svc`
+wired in `internal/app/app.go`). Private RFC1918 and `*.svc`
 hosts remain reachable BY DESIGN — KubeAI points `baseUrl` at in-cluster
 service DNS, so a blanket internal-deny would break the supported use case.
 RESIDUAL RISK: a namespaced user can still aim the operator's HTTP client at
@@ -1545,7 +1545,7 @@ controllerutil.CreateOrUpdate(ctx, r.Client, cm, mutate)
 ```
 ✅ Use a non-caching client for that object:
 ```go
-// cmd/main.go
+// internal/app/app.go
 writer, _ := client.New(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme()})
 // reconciler
 controllerutil.CreateOrUpdate(ctx, r.Writer, cm, mutate)
@@ -1618,7 +1618,7 @@ permanent until the user noticed.
 r.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}, &secret)
 // unknown namespace for the cache
 ```
-✅ `KeyReconciler.Secrets` is a non-caching client (`cmd/main.go`). The key
+✅ `KeyReconciler.Secrets` is a non-caching client (`internal/app/app.go`). The key
 Secret lives in `spec.secretRef.namespace`, outside `WATCH_NAMESPACE`.
 WHY IT MATTERS BEYOND THE ERROR: a cached read that lags a create looks like
 a deleted Secret, and a deleted Secret means "rotate" — the operator would
@@ -1684,7 +1684,7 @@ cluster (`kubectl apply -k`, or a Flux Kustomization).
   - `installCRDs` and `keySecretNamespaces` apply to `cluster` only; the second
     fails the render with `namespace`, where the key-secrets Role is always on.
   - No metrics-auth RBAC: `/metrics` is plain HTTP (`SecureServing: false`,
-    `cmd/main.go`). Authenticated metrics would need TokenReview and
+    `internal/app/app.go`). Authenticated metrics would need TokenReview and
     SubjectAccessReview, which have no namespaced form.
 
 - **`mcp_toolsets` is always `[]` on a team, and toolsets are not grantable
@@ -1719,14 +1719,14 @@ cluster (`kubectl apply -k`, or a Flux Kustomization).
 
 - **Periodic drift detection = `SafetyRelistRunnable`, never `RequeueAfter`.**
   Each of the domain reconcilers (Model, Team, MCPServer, A2AAgent,
-  GuardRail, MCPToolset, AccessGroup, ModelGroupBudget, Key) has exactly one `SafetyRelistRunnable` in `cmd/main.go`, ticking
+  GuardRail, MCPToolset, AccessGroup, ModelGroupBudget, Key) has exactly one `SafetyRelistRunnable` in `internal/app/app.go`, ticking
   at `LITELLM_OPERATOR_SAFETY_RELIST_INTERVAL` (default 10m). Reconcilers
   return bare `ctrl.Result{}, nil` — there are no `RequeueAfter` safety-relist
   paths and no `withJitter`. WHY: a `RequeueAfter` only fires from the return
   site that carries it, so any early return silently loses the CR's periodic
   tick (the #102 failure family). The Runnable ticks from outside `Reconcile`
   and cannot be defeated by a branch nobody anticipated. Adding a new domain
-  reconciler? Add its `List<Kind>Requests` + a Runnable in `cmd/main.go` + a
+  reconciler? Add its `List<Kind>Requests` + a Runnable in `internal/app/app.go` + a
   **gated** one in `suite_test.go` (`Gate: suiteRelistEnabled.Load` — ungated
   suite runnables are the #74 contention flake). Do NOT reach for
   `RequeueAfter`.
