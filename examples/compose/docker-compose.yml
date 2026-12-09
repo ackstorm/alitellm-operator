@@ -1,0 +1,46 @@
+# LiteLLM + alitellm-operator-lite. cp .env.example .env, edit, docker compose up.
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: litellm
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm"]
+      interval: 5s
+      retries: 20
+
+  litellm:
+    image: ghcr.io/berriai/litellm:v1.111.0   # the version e2e pins
+    command: ["--port", "4000"]
+    environment:
+      DATABASE_URL: postgresql://litellm:${POSTGRES_PASSWORD}@postgres:5432/litellm
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      STORE_MODEL_IN_DB: "True"   # without it every LiteLLMModel 500s
+    ports:
+      - "4000:4000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  alitellm-lite:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.lite
+    image: alitellm-operator-lite:dev   # or ghcr.io/ackstorm/alitellm-operator-lite:vX.Y.Z
+    environment:
+      LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    volumes:
+      - ./config:/config:ro
+      - lite-data:/data
+    depends_on:
+      - litellm
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}
+  lite-data: {}

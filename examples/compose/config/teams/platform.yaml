@@ -1,0 +1,5 @@
+apiVersion: litellm.ackstorm.ai/v1alpha1
+kind: LiteLLMTeam
+metadata:
+  name: platform
+spec: {}

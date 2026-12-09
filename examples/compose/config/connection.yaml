@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: litellm-master-key
+stringData:
+  LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY}"
+---
+apiVersion: litellm.ackstorm.ai/v1alpha1
+kind: LiteLLMConnection
+metadata:
+  name: default            # the only accepted name
+spec:
+  endpoint: http://litellm:4000
+  masterKeySecretRef:
+    name: litellm-master-key
+    key: LITELLM_MASTER_KEY

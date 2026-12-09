@@ -9,6 +9,7 @@ nav:
   - Getting Started:
     - Installation: getting-started/installation.md
     - Quick Start: getting-started/quickstart.md
+    - Docker Compose (lite): getting-started/compose.md
   - User Guide:
     - Overview: user-guide/index.md
     - LiteLLMConnection: user-guide/connection.md

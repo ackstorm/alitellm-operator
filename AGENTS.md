@@ -88,15 +88,19 @@ alitellm-operator/
 ├── Dockerfile               ← runtime image (golang:1.24 builder → distroless)
 ├── Dockerfile.devtools      ← devtools container (scripts/dev.sh)
 ├── Dockerfile.goreleaser    ← release image, consumed by goreleaser
+├── Dockerfile.lite, Dockerfile.lite.goreleaser ← lite image (Docker Compose), source / release build
 ├── api/litellm/v1alpha1/    ← CRD Go types (litellm.ackstorm.ai)
-├── cmd/main.go              ← operator entrypoint
+├── cmd/main.go              ← operator entrypoint (flags → internal/app.Run)
+├── cmd/lite/                ← lite entrypoint (Docker Compose, no Kubernetes)
 ├── internal/                ← all controller + LiteLLM + helper code
+│   ├── app/                 manager wiring shared by both binaries (app.Run)
+│   └── lite/                config-folder loader + private apiserver (envtest)
 ├── config/                  ← kubebuilder kustomize overlays
 ├── deploy/helm/alitellm-operator/   ← Helm chart shipped on release
 ├── docs/                    ← mkdocs site (api-reference auto-gen)
 ├── docs/Makefile            ← docs targets (gen-crd-ref-docs, docs-serve, ...)
 ├── docs/.crd-ref-docs.yaml  ← crd-ref-docs config (litellm.ackstorm.ai)
-├── examples/                ← runnable CR samples
+├── examples/                ← runnable CR samples; examples/compose = lite stack
 ├── hack/boilerplate.go.txt  ← SPDX one-liner, prepended to generated files
 ├── references/              ← agent-facing internal docs (NOT on public site)
 │   └── security/govulncheck-acknowledged.md
@@ -127,6 +131,7 @@ alitellm-operator/
 | Helm chart values + defaults           | `deploy/helm/alitellm-operator/values.yaml` |
 | Chart install scope (`scope: cluster \| namespace`) | `docs/getting-started/installation.md` § "Install scope"; `templates/scope-namespace.yaml`; "Chart scope" under Repository-specific patterns |
 | API reference rendering                | `docs/Makefile` (`gen-crd-ref-docs`) + `docs/.crd-ref-docs.yaml` |
+| Lite / Docker Compose (`cmd/lite`, `internal/lite`) | `docs/getting-started/compose.md`; `internal/lite/lite.go`; "Lite" under Repository-specific patterns |
 | Docs site, mkdocs, mike, gh-pages flow | `references/docs/documentation.md`       |
 | CI / PR / release lifecycle (push/PR matrix) | `references/docs/workflow.md`        |
 | Access groups / team attachment         | `docs/user-guide/access-group.md` (two disjoint namespaces + the only-ADD bypass); team = closed container, `closedTeamGrant` in `internal/controller/team_permission.go` |
@@ -205,6 +210,9 @@ make shell                       # interactive shell in the devtools container
   controller-runtime v0.19.4, k8s.io/* v0.31.0, govulncheck v1.3.0. PR
   CI and release run the same toolchain (issue #43 close); any future
   bump MUST update all four surfaces in the same change.
+  `Dockerfile.lite*` pin the lite control plane (`K8S_VERSION` 1.31.0,
+  `SETUP_ENVTEST_VERSION` release-0.19) to the same values as
+  `Dockerfile.devtools`; bump them together.
 
 Every toolchain target self-routes via the `container_target` macro — run
 bare `make <target>` on the host; it re-invokes itself inside the devtools
@@ -243,7 +251,7 @@ the e2e cluster MUST use `$(E2E_KUBECTL)`, never bare `kubectl`.
 | `make test-unit`        | pure-logic, ~5s warm                   | every iteration                       |
 | `make qa-lint-changed`| golangci-lint scoped to touched pkgs   | every iteration                       |
 | `make qa-lint`        | golangci-lint full sweep               | before commit; CI Lint job            |
-| `make test-envtest` | controller-runtime envtest (race), ~7m | before commit on controller changes   |
+| `make test-envtest` | controller-runtime envtest (race), ~7m; includes `internal/lite` | before commit on controller changes   |
 | `make test-envtest-fast`| envtest without -race, ~3m            | dev inner loop                        |
 | `make e2e-full`    | kind + Helm + Ginkgo, ~6m             | final gate before commit              |
 | `make qa-security`    | gosec + govulncheck + fuzz-short, ≤6m | in-container; before push             |
@@ -376,6 +384,12 @@ attached to one. The bot bump commit may be on `main` if the failure
 happened in goreleaser — that is reversible by reverting the bot
 commit or by simply running the next release attempt, since `make release-bump`
 inside the workflow is idempotent.
+
+The stable and prerelease configs also build `cmd/lite` (build id `lite`)
+into `ghcr.io/ackstorm/alitellm-operator-lite:vX.Y.Z` (per-arch images +
+manifest list, signed by the same `docker_signs`). The operator image
+entries carry `ids: [manager]` so their context never receives the lite
+binary. Snapshots do not ship lite.
 
 Snapshot builds (`.goreleaser.snapshot.yml`) are intentionally NOT
 signed and do NOT generate SBOMs — they are ephemeral dev artifacts
@@ -1663,6 +1677,29 @@ the chart installs no CRD and `config/crd` is the only way they get into a
 cluster (`kubectl apply -k`, or a Flux Kustomization).
 
 ## Repository-specific patterns
+
+- **Lite = the unchanged manager on a private apiserver.** `cmd/lite` →
+  `lite.Run`: load `CONFIG_DIR` → start kube-apiserver + etcd with the
+  controller-runtime `envtest` package (127.0.0.1 only, etcd data in
+  `DATA_DIR`, fsync turned back ON) → server-side-apply → prune → `app.Run`.
+  Rules that follow:
+  - New manager wiring goes in `internal/app.Run`, never in `cmd/main.go`;
+    both binaries get it.
+  - `DATA_DIR` must survive restarts: prune finds removed files by the
+    `lite.alitellm.ackstorm.ai/managed` label on objects already stored.
+  - No kube-controller-manager, so no garbage collector: a NEW cascade must be
+    finalizer-driven (as both Discovery reconcilers already are), never
+    ownerRef GC.
+  - Loader: `${VAR}` replaced on decoded string values only (bare `$` kept for
+    RE2 filters), unset variable = startup error; accepted kinds come from the
+    scheme (`X` with an `XList`) minus `LiteLLMKey`; a folder without a
+    `LiteLLMConnection` is refused (it would prune everything).
+  - `internal/lite` needs `KUBEBUILDER_ASSETS`, so it runs in the envtest
+    targets, and the `test-unit` exclusion regex is anchored
+    (`(controller|toolhive|lite)(/|$$)`): unanchored, `lite` also drops
+    `internal/litellm`.
+  - Measured 2026-12-09: image 222 MB, ~220 MiB memory for the container,
+    `starting manager` ~3s after start.
 
 - **Chart scope: `scope: cluster | namespace`, enforced by RBAC, not by the
   binary.** `namespace` renders nothing outside the release namespace: no
