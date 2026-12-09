@@ -7,6 +7,7 @@ package lite
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -14,13 +15,18 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	sigsyaml "sigs.k8s.io/yaml"
 
 	litellmv1alpha1 "github.com/ackstorm/alitellm-operator/api/litellm/v1alpha1"
@@ -187,4 +193,47 @@ func substitute(v any, getenv func(string) (string, bool)) (any, error) {
 		return t, nil
 	}
 	return v, nil
+}
+
+// Apply server-side-applies objs (Secrets first) into namespace, then deletes
+// every ManagedLabel object of an allowed kind whose file is gone. A deleted
+// CR's finalizer removes it from LiteLLM under its deletionPolicy.
+func Apply(ctx context.Context, c client.Client, scheme *runtime.Scheme, namespace string, objs []Object) error {
+	log := ctrl.Log.WithName("lite")
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: namespace}}
+	if err := c.Create(ctx, ns); err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("create namespace %s: %w", namespace, err)
+	}
+
+	ordered := append([]Object(nil), objs...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].Obj.GetKind() == "Secret" && ordered[j].Obj.GetKind() != "Secret"
+	})
+	keep := map[string]bool{}
+	for _, o := range ordered {
+		if err := c.Patch(ctx, o.Obj, client.Apply, client.FieldOwner(fieldOwner), client.ForceOwnership); err != nil {
+			return fmt.Errorf("%s: apply %s/%s: %w", o.File, o.Obj.GetKind(), o.Obj.GetName(), err)
+		}
+		keep[o.Obj.GetKind()+"/"+o.Obj.GetName()] = true
+	}
+	log.Info("config applied", "objects", len(ordered))
+
+	for gvk := range AllowedKinds(scheme) {
+		list := &unstructured.UnstructuredList{}
+		list.SetGroupVersionKind(gvk.GroupVersion().WithKind(gvk.Kind + "List"))
+		if err := c.List(ctx, list, client.InNamespace(namespace), client.MatchingLabels{ManagedLabel: "true"}); err != nil {
+			return fmt.Errorf("list %s: %w", gvk.Kind, err)
+		}
+		for i := range list.Items {
+			it := &list.Items[i]
+			if keep[gvk.Kind+"/"+it.GetName()] || it.GetDeletionTimestamp() != nil {
+				continue
+			}
+			if err := c.Delete(ctx, it); client.IgnoreNotFound(err) != nil {
+				return fmt.Errorf("prune %s/%s: %w", gvk.Kind, it.GetName(), err)
+			}
+			log.Info("pruned: file removed from config", "kind", gvk.Kind, "name", it.GetName())
+		}
+	}
+	return nil
 }

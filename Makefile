@@ -174,10 +174,10 @@ test-unit: ## Phase 1 — pure-logic tests, no envtest, no cluster. ~10s warm.
 	$(call container_target,_test-unit)
 _test-unit: fmt vet
 	# `go test` defaults to -p=GOMAXPROCS across packages (speedup-ideas §5 confirmed).
-	# Exclusions: internal/controller (envtest), internal/toolhive (envtest),
+	# Exclusions: internal/controller, internal/toolhive, internal/lite (envtest),
 	# test/e2e (cluster). Anything else is pure-logic.
 	go test -v -race -shuffle=on -count=1 \
-		$$(go list ./... | grep -v -E "/internal/(controller|toolhive)|/test/e2e") \
+		$$(go list ./... | grep -v -E "/internal/(controller|toolhive|lite)(/|$$)|/test/e2e") \
 		-coverprofile cover-unit.out
 
 .PHONY: test-envtest
@@ -191,7 +191,7 @@ _test-envtest-race: gen-manifests gen-code fmt vet setup-envtest
 	@# plus slow tests; failed packages dump their captured logs.
 	@KUBEBUILDER_ASSETS="$$($(envtest_assets))"; \
 	export KUBEBUILDER_ASSETS; \
-	scripts/run-envtest-packages.sh --race --timeout 15m --coverprofile cover-envtest.out -- ./internal/controller/... ./internal/toolhive/...
+	scripts/run-envtest-packages.sh --race --timeout 15m --coverprofile cover-envtest.out -- ./internal/controller/... ./internal/toolhive/... ./internal/lite/...
 
 .PHONY: test-envtest-fast
 test-envtest-fast: ## Phase 2 — controller envtest WITHOUT -race. Dev inner loop (~3m, ~3x faster than test-envtest-race). Not a CI gate.
@@ -201,7 +201,7 @@ _test-envtest-fast: setup-envtest
 	@# plus slow tests; failed packages dump their captured logs.
 	@KUBEBUILDER_ASSETS="$$($(envtest_assets))"; \
 	export KUBEBUILDER_ASSETS; \
-	scripts/run-envtest-packages.sh --timeout 10m -- ./internal/controller/... ./internal/toolhive/...
+	scripts/run-envtest-packages.sh --timeout 10m -- ./internal/controller/... ./internal/toolhive/... ./internal/lite/...
 
 .PHONY: test-full
 test-full: test-unit test-envtest ## All non-cluster tests (test-unit + test-envtest).
