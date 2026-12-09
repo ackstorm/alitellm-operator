@@ -67,9 +67,11 @@ func AllowedKinds(scheme *runtime.Scheme) map[schema.GroupVersionKind]bool {
 	return kinds
 }
 
-// Load reads every *.yaml / *.yml under dir (lexical order), substitutes
-// ${VAR} in string values from getenv, and stamps namespace + ManagedLabel.
-// Any error names the file.
+// Load reads every *.yaml / *.yml under dir (lexical order), skips and logs
+// documents of other kinds and LiteLLMKeys (a GitOps folder also holds
+// ExternalSecrets and a kustomization), substitutes ${VAR} in string values
+// of the rest from getenv, and stamps namespace + ManagedLabel. Any error
+// names the file.
 func Load(dir, namespace string, scheme *runtime.Scheme, getenv func(string) (string, bool)) ([]Object, error) {
 	var files []string
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
@@ -85,22 +87,28 @@ func Load(dir, namespace string, scheme *runtime.Scheme, getenv func(string) (st
 		return nil, fmt.Errorf("read config dir %s: %w", dir, err)
 	}
 
+	log := ctrl.Log.WithName("lite")
 	allowed := AllowedKinds(scheme)
 	seen := map[string]string{} // kind/name -> file
 	var out []Object
 	for _, p := range files {
 		rel, _ := filepath.Rel(dir, p)
-		objs, err := loadFile(p, getenv)
+		objs, err := loadFile(p)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", rel, err)
 		}
 		for _, o := range objs {
 			gvk := o.GroupVersionKind()
-			if gvk.Kind == keyKind {
-				return nil, fmt.Errorf("%s: %s %q: LiteLLMKey is not supported in lite", rel, gvk.Kind, o.GetName())
-			}
 			if !allowed[gvk] {
-				return nil, fmt.Errorf("%s: kind %s is not supported (allowed: v1 Secret and litellm.ackstorm.ai/v1alpha1 kinds)", rel, gvk)
+				reason := "not a v1 Secret or a litellm.ackstorm.ai/v1alpha1 kind"
+				if gvk.Kind == keyKind {
+					reason = "LiteLLMKey is not supported in lite"
+				}
+				log.Info("skipped", "file", rel, "kind", gvk.String(), "name", o.GetName(), "reason", reason)
+				continue
+			}
+			if _, err := substitute(o.Object, getenv); err != nil {
+				return nil, fmt.Errorf("%s: %w", rel, err)
 			}
 			id := gvk.Kind + "/" + o.GetName()
 			if prev, dup := seen[id]; dup {
@@ -120,7 +128,7 @@ func Load(dir, namespace string, scheme *runtime.Scheme, getenv func(string) (st
 	return out, nil
 }
 
-func loadFile(path string, getenv func(string) (string, bool)) ([]*unstructured.Unstructured, error) {
+func loadFile(path string) ([]*unstructured.Unstructured, error) {
 	raw, err := os.ReadFile(path) // #nosec G304 -- the config folder is the input
 	if err != nil {
 		return nil, err
@@ -144,9 +152,6 @@ func loadFile(path string, getenv func(string) (string, bool)) ([]*unstructured.
 		}
 		obj := &unstructured.Unstructured{}
 		if err := obj.UnmarshalJSON(js); err != nil { // keeps integers as int64
-			return nil, err
-		}
-		if _, err := substitute(obj.Object, getenv); err != nil {
 			return nil, err
 		}
 		out = append(out, obj)
