@@ -88,15 +88,19 @@ alitellm-operator/
 ├── Dockerfile               ← runtime image (golang:1.24 builder → distroless)
 ├── Dockerfile.devtools      ← devtools container (scripts/dev.sh)
 ├── Dockerfile.goreleaser    ← release image, consumed by goreleaser
+├── Dockerfile.lite, Dockerfile.lite.goreleaser ← lite image (Docker Compose), source / release build
 ├── api/litellm/v1alpha1/    ← CRD Go types (litellm.ackstorm.ai)
-├── cmd/main.go              ← operator entrypoint
+├── cmd/main.go              ← operator entrypoint (flags → internal/app.Run)
+├── cmd/lite/                ← lite entrypoint (Docker Compose, no Kubernetes)
 ├── internal/                ← all controller + LiteLLM + helper code
+│   ├── app/                 manager wiring shared by both binaries (app.Run)
+│   └── lite/                config-folder loader + private apiserver (envtest)
 ├── config/                  ← kubebuilder kustomize overlays
 ├── deploy/helm/alitellm-operator/   ← Helm chart shipped on release
 ├── docs/                    ← mkdocs site (api-reference auto-gen)
 ├── docs/Makefile            ← docs targets (gen-crd-ref-docs, docs-serve, ...)
 ├── docs/.crd-ref-docs.yaml  ← crd-ref-docs config (litellm.ackstorm.ai)
-├── examples/                ← runnable CR samples
+├── examples/                ← runnable CR samples; examples/compose = lite stack
 ├── hack/boilerplate.go.txt  ← SPDX one-liner, prepended to generated files
 ├── references/              ← agent-facing internal docs (NOT on public site)
 │   └── security/govulncheck-acknowledged.md
@@ -127,6 +131,7 @@ alitellm-operator/
 | Helm chart values + defaults           | `deploy/helm/alitellm-operator/values.yaml` |
 | Chart install scope (`scope: cluster \| namespace`) | `docs/getting-started/installation.md` § "Install scope"; `templates/scope-namespace.yaml`; "Chart scope" under Repository-specific patterns |
 | API reference rendering                | `docs/Makefile` (`gen-crd-ref-docs`) + `docs/.crd-ref-docs.yaml` |
+| Lite / Docker Compose (`cmd/lite`, `internal/lite`) | `docs/getting-started/compose.md`; `internal/lite/lite.go`; "Lite" under Repository-specific patterns |
 | Docs site, mkdocs, mike, gh-pages flow | `references/docs/documentation.md`       |
 | CI / PR / release lifecycle (push/PR matrix) | `references/docs/workflow.md`        |
 | Access groups / team attachment         | `docs/user-guide/access-group.md` (two disjoint namespaces + the only-ADD bypass); team = closed container, `closedTeamGrant` in `internal/controller/team_permission.go` |
@@ -205,6 +210,9 @@ make shell                       # interactive shell in the devtools container
   controller-runtime v0.19.4, k8s.io/* v0.31.0, govulncheck v1.3.0. PR
   CI and release run the same toolchain (issue #43 close); any future
   bump MUST update all four surfaces in the same change.
+  `Dockerfile.lite*` pin the lite control plane (`K8S_VERSION` 1.31.0,
+  `SETUP_ENVTEST_VERSION` release-0.19) to the same values as
+  `Dockerfile.devtools`; bump them together.
 
 Every toolchain target self-routes via the `container_target` macro — run
 bare `make <target>` on the host; it re-invokes itself inside the devtools
@@ -243,7 +251,7 @@ the e2e cluster MUST use `$(E2E_KUBECTL)`, never bare `kubectl`.
 | `make test-unit`        | pure-logic, ~5s warm                   | every iteration                       |
 | `make qa-lint-changed`| golangci-lint scoped to touched pkgs   | every iteration                       |
 | `make qa-lint`        | golangci-lint full sweep               | before commit; CI Lint job            |
-| `make test-envtest` | controller-runtime envtest (race), ~7m | before commit on controller changes   |
+| `make test-envtest` | controller-runtime envtest (race), ~7m; includes `internal/lite` | before commit on controller changes   |
 | `make test-envtest-fast`| envtest without -race, ~3m            | dev inner loop                        |
 | `make e2e-full`    | kind + Helm + Ginkgo, ~6m             | final gate before commit              |
 | `make qa-security`    | gosec + govulncheck + fuzz-short, ≤6m | in-container; before push             |
@@ -376,6 +384,12 @@ attached to one. The bot bump commit may be on `main` if the failure
 happened in goreleaser — that is reversible by reverting the bot
 commit or by simply running the next release attempt, since `make release-bump`
 inside the workflow is idempotent.
+
+The stable and prerelease configs also build `cmd/lite` (build id `lite`)
+into `ghcr.io/ackstorm/alitellm-operator-lite:vX.Y.Z` (per-arch images +
+manifest list, signed by the same `docker_signs`). The operator image
+entries carry `ids: [manager]` so their context never receives the lite
+binary. Snapshots do not ship lite.
 
 Snapshot builds (`.goreleaser.snapshot.yml`) are intentionally NOT
 signed and do NOT generate SBOMs — they are ephemeral dev artifacts
@@ -624,7 +638,7 @@ prevention. It rejects only cloud-metadata (`169.254.169.254`,
 `*.localhost` names), and link-local hosts plus structural problems
 (non-http(s) scheme, userinfo, query, fragment). The discovery HTTP client
 applies the same host check to every redirect (`providers.CheckRedirect`,
-wired in `cmd/main.go`). Private RFC1918 and `*.svc`
+wired in `internal/app/app.go`). Private RFC1918 and `*.svc`
 hosts remain reachable BY DESIGN — KubeAI points `baseUrl` at in-cluster
 service DNS, so a blanket internal-deny would break the supported use case.
 RESIDUAL RISK: a namespaced user can still aim the operator's HTTP client at
@@ -1545,7 +1559,7 @@ controllerutil.CreateOrUpdate(ctx, r.Client, cm, mutate)
 ```
 ✅ Use a non-caching client for that object:
 ```go
-// cmd/main.go
+// internal/app/app.go
 writer, _ := client.New(mgr.GetConfig(), client.Options{Scheme: mgr.GetScheme()})
 // reconciler
 controllerutil.CreateOrUpdate(ctx, r.Writer, cm, mutate)
@@ -1618,7 +1632,7 @@ permanent until the user noticed.
 r.Get(ctx, client.ObjectKey{Namespace: ref.Namespace, Name: ref.Name}, &secret)
 // unknown namespace for the cache
 ```
-✅ `KeyReconciler.Secrets` is a non-caching client (`cmd/main.go`). The key
+✅ `KeyReconciler.Secrets` is a non-caching client (`internal/app/app.go`). The key
 Secret lives in `spec.secretRef.namespace`, outside `WATCH_NAMESPACE`.
 WHY IT MATTERS BEYOND THE ERROR: a cached read that lags a create looks like
 a deleted Secret, and a deleted Secret means "rotate" — the operator would
@@ -1664,6 +1678,29 @@ cluster (`kubectl apply -k`, or a Flux Kustomization).
 
 ## Repository-specific patterns
 
+- **Lite = the unchanged manager on a private apiserver.** `cmd/lite` →
+  `lite.Run`: load `CONFIG_DIR` → start kube-apiserver + etcd with the
+  controller-runtime `envtest` package (127.0.0.1 only, etcd data in
+  `DATA_DIR`, fsync turned back ON) → server-side-apply → prune → `app.Run`.
+  Rules that follow:
+  - New manager wiring goes in `internal/app.Run`, never in `cmd/main.go`;
+    both binaries get it.
+  - `DATA_DIR` must survive restarts: prune finds removed files by the
+    `lite.alitellm.ackstorm.ai/managed` label on objects already stored.
+  - No kube-controller-manager, so no garbage collector: a NEW cascade must be
+    finalizer-driven (as both Discovery reconcilers already are), never
+    ownerRef GC.
+  - Loader: `${VAR}` replaced on decoded string values only (bare `$` kept for
+    RE2 filters), unset variable = startup error; accepted kinds come from the
+    scheme (`X` with an `XList`) minus `LiteLLMKey`; a folder without a
+    `LiteLLMConnection` is refused (it would prune everything).
+  - `internal/lite` needs `KUBEBUILDER_ASSETS`, so it runs in the envtest
+    targets, and the `test-unit` exclusion regex is anchored
+    (`(controller|toolhive|lite)(/|$$)`): unanchored, `lite` also drops
+    `internal/litellm`.
+  - Measured 2026-12-09: image 222 MB, ~220 MiB memory for the container,
+    `starting manager` ~3s after start.
+
 - **Chart scope: `scope: cluster | namespace`, enforced by RBAC, not by the
   binary.** `namespace` renders nothing outside the release namespace: no
   ClusterRole, ClusterRoleBinding or CRD (`make helm-render-check`). Several
@@ -1684,7 +1721,7 @@ cluster (`kubectl apply -k`, or a Flux Kustomization).
   - `installCRDs` and `keySecretNamespaces` apply to `cluster` only; the second
     fails the render with `namespace`, where the key-secrets Role is always on.
   - No metrics-auth RBAC: `/metrics` is plain HTTP (`SecureServing: false`,
-    `cmd/main.go`). Authenticated metrics would need TokenReview and
+    `internal/app/app.go`). Authenticated metrics would need TokenReview and
     SubjectAccessReview, which have no namespaced form.
 
 - **`mcp_toolsets` is always `[]` on a team, and toolsets are not grantable
@@ -1719,14 +1756,14 @@ cluster (`kubectl apply -k`, or a Flux Kustomization).
 
 - **Periodic drift detection = `SafetyRelistRunnable`, never `RequeueAfter`.**
   Each of the domain reconcilers (Model, Team, MCPServer, A2AAgent,
-  GuardRail, MCPToolset, AccessGroup, ModelGroupBudget, Key) has exactly one `SafetyRelistRunnable` in `cmd/main.go`, ticking
+  GuardRail, MCPToolset, AccessGroup, ModelGroupBudget, Key) has exactly one `SafetyRelistRunnable` in `internal/app/app.go`, ticking
   at `LITELLM_OPERATOR_SAFETY_RELIST_INTERVAL` (default 10m). Reconcilers
   return bare `ctrl.Result{}, nil` — there are no `RequeueAfter` safety-relist
   paths and no `withJitter`. WHY: a `RequeueAfter` only fires from the return
   site that carries it, so any early return silently loses the CR's periodic
   tick (the #102 failure family). The Runnable ticks from outside `Reconcile`
   and cannot be defeated by a branch nobody anticipated. Adding a new domain
-  reconciler? Add its `List<Kind>Requests` + a Runnable in `cmd/main.go` + a
+  reconciler? Add its `List<Kind>Requests` + a Runnable in `internal/app/app.go` + a
   **gated** one in `suite_test.go` (`Gate: suiteRelistEnabled.Load` — ungated
   suite runnables are the #74 contention flake). Do NOT reach for
   `RequeueAfter`.

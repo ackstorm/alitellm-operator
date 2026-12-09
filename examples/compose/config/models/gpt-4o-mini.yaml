@@ -1,0 +1,23 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: openai
+stringData:
+  api_key: "${OPENAI_API_KEY}"
+---
+apiVersion: litellm.ackstorm.ai/v1alpha1
+kind: LiteLLMModel
+metadata:
+  name: gpt-4o-mini
+spec:
+  deletionPolicy: Delete   # Model defaults to Orphan: removing this file would keep the LiteLLM row
+  params:
+    model: openai/gpt-4o-mini
+    api_key: "{{OPENAI_API_KEY}}"
+  info:
+    mode: chat
+  secrets:
+    - as: OPENAI_API_KEY
+      secretRef:
+        name: openai
+        key: api_key

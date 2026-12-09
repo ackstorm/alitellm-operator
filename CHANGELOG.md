@@ -23,6 +23,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   used them. Scraping is unchanged.
 
 ### Added
+- **`alitellm-operator-lite`: the operator in Docker Compose, without
+  Kubernetes.** A new image (`ghcr.io/ackstorm/alitellm-operator-lite`) reads
+  the CRs from a folder, takes secrets from environment variables through
+  `${VAR}` in `Secret` manifests, and reconciles LiteLLM exactly as the
+  operator does. It starts a private Kubernetes API server and etcd inside the
+  container; removing a file deletes its object on the next restart.
+  `LiteLLMKey` is not supported. Guide: `docs/getting-started/compose.md`;
+  example stack: `examples/compose/`. An empty LiteLLM (no models at all)
+  answers 500 on `GET /model/info`, so the first model needs
+  BerriAI/litellm#57501.
 - **Helm value `scope: cluster | namespace`** (default `cluster`). With
   `scope: namespace` the chart renders nothing outside the release namespace
   (no ClusterRole, ClusterRoleBinding or CRD), so one release per namespace can
