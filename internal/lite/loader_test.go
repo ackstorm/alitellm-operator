@@ -121,21 +121,20 @@ func TestLoad_MultiDocumentFile(t *testing.T) {
 	}
 }
 
-func TestLoad_RejectsLiteLLMKey(t *testing.T) {
+func TestLoad_SkipsOtherKindsAndLiteLLMKey(t *testing.T) {
 	dir := t.TempDir()
-	writeFile(t, dir, "key.yaml", "apiVersion: litellm.ackstorm.ai/v1alpha1\nkind: LiteLLMKey\nmetadata:\n  name: k\n")
-	_, err := Load(dir, "default", app.NewScheme(), fullEnv)
-	if err == nil || !strings.Contains(err.Error(), "not supported in lite") || !strings.Contains(err.Error(), "key.yaml") {
-		t.Fatalf("err = %v", err)
+	// Unset placeholders in skipped documents are not an error: their
+	// variables belong to another consumer of the same folder.
+	writeFile(t, dir, "gitops.yaml", "apiVersion: litellm.ackstorm.ai/v1alpha1\nkind: LiteLLMKey\nmetadata:\n  name: k\n"+
+		"---\napiVersion: external-secrets.io/v1\nkind: ExternalSecret\nmetadata:\n  name: es\nspec:\n  target:\n    name: ${UNSET_VAR}\n"+
+		"---\napiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [model.yaml]\n"+
+		"---\n"+modelDoc)
+	objs, err := Load(dir, "default", app.NewScheme(), fullEnv)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestLoad_RejectsUnknownKind(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, dir, "cm.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: c\n")
-	_, err := Load(dir, "default", app.NewScheme(), fullEnv)
-	if err == nil || !strings.Contains(err.Error(), "ConfigMap") || !strings.Contains(err.Error(), "cm.yaml") {
-		t.Fatalf("err = %v", err)
+	if len(objs) != 1 || objs[0].Obj.GetKind() != "LiteLLMModel" {
+		t.Fatalf("got %v", objs)
 	}
 }
 

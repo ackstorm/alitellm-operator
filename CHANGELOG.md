@@ -62,6 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   See `docs/user-guide/model-discovery.md`.
 
 ### Changed
+- **`alitellm-operator-lite` skips documents it does not load instead of
+  refusing to start**: an `ExternalSecret`, a `kustomization.yaml` or any
+  other kind, and `LiteLLMKey`, are logged and skipped, so a copy of a GitOps
+  folder loads as is. `${VAR}` in a skipped document no longer needs the
+  variable set.
 - **`LiteLLMMCPServerDiscovery.spec.toolhive` and its `namespaces` are
   optional.** Left out, the discovery reads its own namespace. The operator
   now lists each named namespace separately, where it listed the whole cluster

@@ -44,8 +44,10 @@ alitellm-lite:
 
 - Every `*.yaml` / `*.yml` file under the folder, in any subfolder, is read.
   A file can hold several documents separated by `---`.
-- Accepted kinds: `v1` `Secret` and every `litellm.ackstorm.ai/v1alpha1` kind
-  except `LiteLLMKey`. Anything else stops startup with the file name.
+- Loaded kinds: `v1` `Secret` and every `litellm.ackstorm.ai/v1alpha1` kind
+  except `LiteLLMKey`. Other documents (an `ExternalSecret`, a
+  `kustomization.yaml`, a `LiteLLMKey`) are skipped and logged, so a copy of
+  your GitOps folder works as is.
 - `metadata.namespace` is ignored: everything lands in one namespace, so files
   written for a cluster work unchanged.
 - The folder must hold the `LiteLLMConnection` (named `default`) that points
@@ -78,7 +80,8 @@ stringData:
   LITELLM_MASTER_KEY: "${LITELLM_MASTER_KEY}"
 ```
 
-- `${VAR}` works in any string of any file, not only in Secrets.
+- `${VAR}` works in any string of any loaded document, not only in Secrets.
+  Skipped documents are not read, so their variables need not be set.
 - An unset variable stops startup, naming the file and the variable. A
   variable set to an empty string is accepted.
 - A bare `$` is left alone, so Discovery filter regexes such as `^gpt-.*$`
@@ -98,7 +101,7 @@ Edit the files, then `docker compose restart alitellm-lite`.
 
 ## Not supported
 
-- `LiteLLMKey`: startup fails if the folder holds one.
+- `LiteLLMKey`: skipped and logged.
 - `kubectl`: there is no API to query; CR status shows in the logs.
 - ToolHive discovery (`LiteLLMMCPServerDiscovery` `type: toolhive`): there is
   no ToolHive in Compose, so it finds nothing.
