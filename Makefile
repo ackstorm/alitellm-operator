@@ -823,6 +823,10 @@ _e2e-focus:
 	# `-ginkgo.focus=` as a package path and reports "no Go files in /workspace".
 	go test -tags=e2e -v -count=1 -timeout 5m ./test/e2e/... -args -ginkgo.focus="$(FOCUS)"
 
+.PHONY: lite-smoke
+lite-smoke: ## Lite image + examples/compose against a config-less LiteLLM; waits for the example model and team (host docker, ~5m). Usage: make lite-smoke [TIMEOUT=300]
+	./scripts/lite-smoke.sh $(or $(TIMEOUT),300)
+
 .PHONY: e2e-full
 e2e-full: ## Phase 3 — cluster-up (with ensure-inotify) → e2e-run, cluster KEPT for fast re-runs. Teardown is explicit: `make cluster-down`.
 	$(MAKE) cluster-up

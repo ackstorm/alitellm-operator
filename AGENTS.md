@@ -143,18 +143,18 @@ alitellm-operator/
 
 ## CI gating — one-line summary
 
-| Event                                 | lint | unit | envtest | security | e2e |
-|---------------------------------------|------|------|---------|----------|-----|
-| push: feature branch (no PR)          |  -   |  -   |   -     |    -     |  -  |
-| pull_request → main                   |  ✓   |  ✓   |   ✓     |    ✓     |  ✓  |
-| pull_request → main (draft)           |  ✓   |  ✓   |   ✓     |    ✓     |  -  |
-| push: main (post-merge)               |  -   |  -   |   -     |    -     |  -  |
+| Event                                 | lint | unit | envtest | security | e2e + lite smoke |
+|---------------------------------------|------|------|---------|----------|-----------------|
+| push: feature branch (no PR)          |  -   |  -   |   -     |    -     |        -        |
+| pull_request → main                   |  ✓   |  ✓   |   ✓     |    ✓     |        ✓        |
+| pull_request → main (draft)           |  ✓   |  ✓   |   ✓     |    ✓     |        -        |
+| push: main (post-merge)               |  -   |  -   |   -     |    -     |        -        |
 | push: main `chore(release): v*`       |  -   |  -   |   -     |    -     |  -  (release.yml owns it) |
 
 **PR-only invariant**: `ci.yml` triggers exclusively on `pull_request`.
 The `protect-main` ruleset blocks only force-push and deletion of `main`.
 GitHub does NOT require the checks (Lint / Unit / Envtest / Security /
-E2E (kind + helm + ginkgo)), so a red or stale PR can be merged: merge
+E2E (kind + helm + ginkgo) / Lite smoke (compose)), so a red or stale PR can be merged: merge
 only on a green run against current `main`. Post-merge SHA on main
 has identical content to the PR head SHA, so re-running CI on push
 main would be dup. Release commits are handled by `release.yml`.
@@ -222,7 +222,7 @@ not two). Never prefix a routed target with `./scripts/dev.sh` out of
 habit — the prefix is redundant.
 
 Only context-B/C targets run directly on the host: `docker-*` (host
-docker), the gate orchestrator `verify`, `release-*`, and
+docker), the gate orchestrator `verify`, `release-*`, `lite-smoke`, and
 `ensure-inotify`. `operator-redeploy` builds + `kind load`s on the host but
 runs its `kubectl rollout restart/status` THROUGH the devtools container
 (`$(E2E_KUBECTL)`) — host kubectl has no context for the kind
@@ -254,6 +254,7 @@ the e2e cluster MUST use `$(E2E_KUBECTL)`, never bare `kubectl`.
 | `make test-envtest` | controller-runtime envtest (race), ~7m; includes `internal/lite` | before commit on controller changes   |
 | `make test-envtest-fast`| envtest without -race, ~3m            | dev inner loop                        |
 | `make e2e-full`    | kind + Helm + Ginkgo, ~6m             | final gate before commit              |
+| `make lite-smoke`  | lite image + `examples/compose`, config-less LiteLLM, ~5m | changes to lite, `internal/app`, model reads; CI job `Lite smoke` |
 | `make qa-security`    | gosec + govulncheck + fuzz-short, ≤6m | in-container; before push             |
 
 Umbrella targets:
@@ -1719,6 +1720,12 @@ CR: Kubernetes names have no `/`.
     `internal/litellm`.
   - Measured 2026-12-09: image 222 MB, ~220 MiB memory for the container,
     `starting manager` ~3s after start.
+  - `make lite-smoke` (CI job `Lite smoke`, every PR) runs the Compose example
+    against a LiteLLM started with NO config file. Only that setup reproduces a
+    fresh install: with any config file, even one without `model_list`,
+    LiteLLM builds its router, so the Helm chart (always mounts a config) and
+    therefore e2e never can. It caught the v1 `/model/info` 500 (fails on
+    v0.10.19, passes on v0.10.20).
 
 - **Chart scope: `scope: cluster | namespace`, enforced by RBAC, not by the
   binary.** `namespace` renders nothing outside the release namespace: no
