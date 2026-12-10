@@ -9,7 +9,7 @@ import (
 )
 
 // DefaultReadCacheTTL is the freshness window for the catalog GETs that
-// every CR of a kind reads on each safety-relist tick (GET /model/info,
+// every CR of a kind reads on each safety-relist tick (GET /v2/model/info,
 // GET /v2/guardrails/list). A relist burst drains serially in ~30s, so a
 // 5s window collapses 165 per-model reads into a handful of full-list
 // reads, while out-of-band drift is still seen within one TTL.

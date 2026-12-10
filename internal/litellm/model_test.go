@@ -118,55 +118,6 @@ func TestUpdateModelUsesPostNotPatch(t *testing.T) {
 	}
 }
 
-// TestGetModelInfoLengthCheck — REL-05. Three malformed empty shapes
-// must all return ErrNotFound (NOT panic, NOT generic error).
-func TestGetModelInfoLengthCheck(t *testing.T) {
-	cases := []struct {
-		name string
-		body string
-	}{
-		{"empty_data_array", `{"data":[]}`},
-		{"null_data", `{"data":null}`},
-		{"missing_data_key", `{}`},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(200)
-				_, _ = w.Write([]byte(tc.body))
-			}))
-			defer srv.Close()
-
-			c := newTestClient(t, srv.URL)
-			got, err := c.GetModelInfo(context.Background(), "anything")
-			if !errors.Is(err, ErrNotFound) {
-				t.Errorf("err: want ErrNotFound, got %v", err)
-			}
-			if got != nil {
-				t.Errorf("result: want nil on empty, got %+v", got)
-			}
-		})
-	}
-}
-
-// TestGetModelInfoReturnsFirstEntry — happy path: well-formed Data → first entry.
-func TestGetModelInfoReturnsFirstEntry(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(200)
-		_, _ = w.Write([]byte(`{"data":[{"model_id":"m1","model_name":"foo","litellm_params":{},"model_info":{"id":"m1"}}]}`))
-	}))
-	defer srv.Close()
-
-	c := newTestClient(t, srv.URL)
-	got, err := c.GetModelInfo(context.Background(), "m1")
-	if err != nil {
-		t.Fatalf("GetModelInfo: %v", err)
-	}
-	if got == nil || got.ModelID != "m1" {
-		t.Errorf("result: want ModelID=m1, got %+v", got)
-	}
-}
-
 // TestModelHelpers401Propagation — REL-06 propagation through every
 // model helper that issues HTTP.
 func TestModelHelpers401Propagation(t *testing.T) {
@@ -194,9 +145,6 @@ func TestModelHelpers401Propagation(t *testing.T) {
 
 	err = c.DeleteModel(context.Background(), "x")
 	check("DeleteModel", err)
-
-	_, err = c.GetModelInfo(context.Background(), "x")
-	check("GetModelInfo", err)
 }
 
 // TestCreateModelPath — POST /model/new path-string assertion.
@@ -225,8 +173,8 @@ func TestCreateModelPath(t *testing.T) {
 func TestGetModelInfoByName_HappyPath(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Verify the query param is correct.
-		if r.URL.Query().Get("model_name") != testModelName {
-			t.Errorf("expected model_name=my-model, got %q", r.URL.Query().Get("model_name"))
+		if r.URL.Path != "/v2/model/info" || r.URL.Query().Get("model") != testModelName {
+			t.Errorf("expected /v2/model/info?model=my-model, got %s", r.URL)
 		}
 		w.WriteHeader(200)
 		_, _ = w.Write([]byte(`{"data":[
@@ -325,7 +273,7 @@ func TestGetModelInfoByName_5xx(t *testing.T) {
 }
 
 // TestGetModelInfoByName_404ReturnsNilNil asserts the contract documented
-// in the function godoc: HTTP 404 from /model/info?model_name=<name>
+// in the function godoc: HTTP 404 from /v2/model/info?model=<name>
 // resolves to (nil, nil), NOT (nil, *RejectedError{Status:404}).
 //
 // Post-2026-05-26 review finding F4 (finalizer strand on 404). Pre-fix
@@ -359,8 +307,8 @@ func TestGetModelInfoByName_404ReturnsNilNil(t *testing.T) {
 // order, and that rows for OTHER names are skipped.
 func TestGetModelIDsByName_ReturnsAllDuplicates(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.RawQuery != "" {
-			t.Errorf("expected unfiltered GET /model/info, got query %q", r.URL.RawQuery)
+		if r.URL.Path != "/v2/model/info" || r.URL.Query().Get("model") != "" || r.URL.Query().Get("page") != "1" {
+			t.Errorf("expected unfiltered GET /v2/model/info page 1, got %s", r.URL)
 		}
 		w.WriteHeader(200)
 		// Three rows for "my-model" interleaved with an "other-model" row;
@@ -384,6 +332,25 @@ func TestGetModelIDsByName_ReturnsAllDuplicates(t *testing.T) {
 	}
 }
 
+// TestGetModelIDsByName_ReadsEveryPage — /v2/model/info pages, so ids on a
+// later page must be collected too; a first-page-only read would hand the
+// duplicate prune a partial set.
+func TestGetModelIDsByName_ReadsEveryPage(t *testing.T) {
+	pages := map[string]string{
+		"1": `{"data":[{"model_name":"my-model","model_info":{"id":"a"}}],"total_pages":2}`,
+		"2": `{"data":[{"model_name":"my-model","model_info":{"id":"b"}}],"total_pages":2}`,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(pages[r.URL.Query().Get("page")]))
+	}))
+	defer srv.Close()
+
+	ids, err := newTestClient(t, srv.URL).GetModelIDsByName(context.Background(), testModelName)
+	if err != nil || !reflect.DeepEqual(ids, []string{"a", "b"}) {
+		t.Fatalf("GetModelIDsByName: want [a b], got %v, %v", ids, err)
+	}
+}
+
 // TestGetModelIDsByName_NotFound — empty data[] / no name match / 404 must
 // all resolve to (nil, nil) — NOT an error (mirrors GetModelInfoByName).
 func TestGetModelIDsByName_NotFound(t *testing.T) {
@@ -393,6 +360,7 @@ func TestGetModelIDsByName_NotFound(t *testing.T) {
 		body   string
 	}{
 		{"empty_data", 200, `{"data":[]}`},
+		{"empty_litellm", 200, `{"data":[],"total_count":0,"current_page":1,"total_pages":0,"size":500}`},
 		{"no_name_match", 200, `{"data":[{"model_id":"other","model_name":"other-model","litellm_params":{},"model_info":{"id":"other"}}]}`},
 		{"http_404", 404, `{"error":{"message":"model not found","type":"not_found","param":null,"code":"404"}}`},
 		{"empty_ids_skipped", 200, `{"data":[{"model_id":"","model_name":"my-model","litellm_params":{},"model_info":{"id":""}}]}`},

@@ -1676,6 +1676,25 @@ helm-sync`), so every chart install had all 13. With chart `scope: namespace`
 the chart installs no CRD and `config/crd` is the only way they get into a
 cluster (`kubectl apply -k`, or a Flux Kustomization).
 
+### ❌ Reading models from v1 `GET /model/info`
+```
+GET /model/info               500 "LLM Model List not loaded in"   ← LiteLLM with no models
+GET /model/info?model_name=x  200, every model                     ← parameter ignored
+```
+✅ Read `GET /v2/model/info` (`internal/litellm/model.go`): `?model=<name>`
+filters on the server, and the full list is paged (`total_pages`; 50 rows by
+default), so read every page. Measured on LiteLLM v1.111.0; v2 returns an
+empty list on an empty proxy since at least v1.83.10.
+WHY IT FAILED: on a fresh LiteLLM the first `LiteLLMModel` never got created
+(the lite Compose stack hit it). Upstream fix for v1:
+[BerriAI/litellm#57501](https://github.com/BerriAI/litellm/pull/57501).
+ALSO: v1 lists every `model_group_alias` (and expanded wildcard) as an extra
+row named after the alias but carrying the TARGET's id (prod 2026-12-10: 206
+v1 rows = 177 models + 29 aliases). A `LiteLLMModel` named like an alias would
+then prune, replace or delete the target's row. v2 lists neither. Its
+`a2a/<agent>` rows (keys with restricted agent access only) can never match a
+CR: Kubernetes names have no `/`.
+
 ## Repository-specific patterns
 
 - **Lite = the unchanged manager on a private apiserver.** `cmd/lite` →

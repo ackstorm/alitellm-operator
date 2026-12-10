@@ -97,6 +97,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   real peak hour was $24). Each point is now the spend of the preceding hour.
 
 ### Fixed
+- **The first `LiteLLMModel` on a LiteLLM with no models is created.** The
+  operator read `GET /model/info`, which answers `500` while LiteLLM holds no
+  model, so the first model was retried forever. It now reads
+  `GET /v2/model/info` (empty list on an empty proxy, all pages read), and a
+  lookup by name is filtered by LiteLLM instead of downloading every model:
+  v1 ignored the `model_name` parameter.
 - **`config/crd` left out the `LiteLLMModelAlias` CRD.**
   `kubectl apply -k …/config/crd` installed 12 of the 13 CRDs; the Helm chart
   was not affected. `make helm-render-check` now fails when a CRD is missing

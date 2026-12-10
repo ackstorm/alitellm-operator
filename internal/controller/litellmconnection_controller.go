@@ -427,7 +427,7 @@ func (r *LiteLLMConnectionReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		// LIST traffic. TTL well below the safety-relist cadence (5m)
 		// so vanish-detection latency is unchanged.
 		litellm.WithListCacheTTL(litellm.DefaultListCacheTTL),
-		// Collapses the per-CR GET /model/info and /v2/guardrails/list
+		// Collapses the per-CR GET /v2/model/info and /v2/guardrails/list
 		// reads of a relist burst; dropped on every write.
 		litellm.WithReadCacheTTL(litellm.DefaultReadCacheTTL),
 	}

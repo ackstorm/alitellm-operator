@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -100,7 +101,7 @@ const (
 )
 
 // modelEntry is a stateful in-memory record of a model created via
-// POST /model/new. The mock tracks these to serve realistic GET /model/info
+// POST /model/new. The mock tracks these to serve realistic GET /v2/model/info
 // responses that include the model_info.id UUID needed for update/delete tests.
 type modelEntry struct {
 	ModelID   string
@@ -224,7 +225,7 @@ type MockServer struct {
 	// while iterating.
 	// models is the in-memory model store — populated by POST /model/new,
 	// updated by POST /model/update, cleared by POST /model/delete. Lets
-	// GET /model/info return realistic model_info.id values so the Model
+	// GET /v2/model/info return realistic model_info.id values so the Model
 	// reconciler can persist and re-use the UUID across reconciles.
 	mu                sync.Mutex
 	recorded          []RecordedCall
@@ -238,7 +239,7 @@ type MockServer struct {
 	// model_name (POST /model/new is NOT idempotent); the `models` map only
 	// models the one-row-per-name happy path, so this parallel store lets
 	// duplicate-row tests reproduce the id-drift churn condition. The
-	// GET /model/info?model_name= handler appends these rows; POST
+	// GET /v2/model/info?model= handler appends these rows; POST
 	// /model/delete removes a matching id from here too. Test-only.
 	dupModelRows map[string][]string
 
@@ -440,7 +441,7 @@ func (m *MockServer) ResetRecorded() {
 }
 
 // ResetModels clears the in-memory model store. Call between tests that
-// need a clean slate for GET /model/info responses.
+// need a clean slate for GET /v2/model/info responses.
 func (m *MockServer) ResetModels() {
 	m.mu.Lock()
 	m.models = make(map[string]*modelEntry)
@@ -1087,7 +1088,7 @@ func (m *MockServer) AddHandManagedModel(name, id string) {
 // model_name with a distinct model_id, simulating the LiteLLM duplicate-rows
 // state that drives the id-drift churn (POST /model/new is NOT idempotent, so
 // real LiteLLM accumulates multiple rows under one name). After this call,
-// GET /model/info?model_name=<name> returns the primary `models` entry PLUS
+// GET /v2/model/info?model=<name> returns the primary `models` entry PLUS
 // every injected duplicate row, and POST /model/delete {"id":<dupID>} removes
 // exactly that duplicate row. Test-only.
 func (m *MockServer) AddDuplicateModelRow(modelName, modelID string) {
@@ -1648,7 +1649,7 @@ func (m *MockServer) handle(w http.ResponseWriter, r *http.Request) {
 }
 
 // statefulBody returns a response body for the given request, tracking
-// model CRUD state so GET /model/info returns realistic model_info.id
+// model CRUD state so GET /v2/model/info returns realistic model_info.id
 // values after POST /model/new. This enables the Model reconciler tests
 // to assert that status.lastRendered.modelID is populated and
 // persisted correctly across reconciles (D-04).
@@ -1692,7 +1693,7 @@ func (m *MockServer) statefulBody(r *http.Request) []byte {
 
 		// Mirror real LiteLLM: router pseudo-models (litellm_params.model
 		// "auto_router/…") are accepted (200 + a fresh id) but live in the
-		// in-memory router, NOT the DB model table — so GET /model/info never
+		// in-memory router, NOT the DB model table — so GET /v2/model/info never
 		// lists them. Returning the id without storing reproduces the
 		// created-but-not-listed trait the operator must tolerate (router
 		// models skip the existence probe; non-routers trip the breaker).
@@ -1785,87 +1786,70 @@ func (m *MockServer) statefulBody(r *http.Request) []byte {
 		return []byte(`{}`)
 	}
 
-	// GET /model/info — return list of known models. Supports both
-	// ?litellm_model_id=<id> and ?model_name=<name> query params.
-	if method == http.MethodGet && path == "/model/info" {
+	// GET /v2/model/info — list of known models, optionally filtered by
+	// ?model=<name>, paginated like LiteLLM (?page, ?size; size defaults to
+	// 50) with total_pages in the envelope.
+	if method == http.MethodGet && path == "/v2/model/info" {
 		q := r.URL.Query()
-		modelID := q.Get("litellm_model_id")
-		modelName := q.Get("model_name")
+		modelName := q.Get("model")
 
 		m.mu.Lock()
 		defer m.mu.Unlock()
 
-		if modelID != "" {
-			// Filter by ID.
-			for _, e := range m.models {
-				if e.ModelID == modelID {
-					return []byte(fmt.Sprintf(
-						`{"data":[{"model_id":%q,"model_name":%q,"litellm_params":{},"model_info":{"id":%q}}]}`,
-						e.ModelID, e.ModelName, e.ModelID,
-					))
-				}
-			}
-			return []byte(`{"data":[]}`)
-		}
-		if modelName != "" {
-			// Filter by name. Real LiteLLM returns EVERY deployment row for a
-			// name (duplicates allowed); the mock mirrors that by emitting
-			// every injected duplicate row FIRST, then the primary `models`
-			// entry. Ordering the duplicates ahead of the tracked-id row
-			// reproduces the live id-drift trigger: a first-row read sees a
-			// dup id != the tracked id and (pre-fix) treats it as drift. The
-			// set-membership fix is order-independent, so this ordering is
-			// the adversarial case for the regression test.
-			// Every row carries the model_info last written under the name: a
-			// duplicate is a second POST /model/new of the same body.
-			row := func(id string) string {
-				info := map[string]any{}
-				for k, v := range m.lastModelInfo[modelName] {
-					info[k] = v
-				}
-				info["id"] = id
-				infoJSON, _ := json.Marshal(info)
-				return fmt.Sprintf(
-					`{"model_id":%q,"model_name":%q,"litellm_params":{},"model_info":%s}`,
-					id, modelName, infoJSON,
-				)
-			}
-			rows := make([]string, 0, 1+len(m.dupModelRows[modelName]))
-			for _, dupID := range m.dupModelRows[modelName] {
-				rows = append(rows, row(dupID))
-			}
-			if e, ok := m.models[modelName]; ok {
-				rows = append(rows, row(e.ModelID))
-			}
-			return []byte(fmt.Sprintf(`{"data":[%s]}`, strings.Join(rows, ",")))
-		}
-		// No filter — return all models. Like LiteLLM, the unfiltered list
-		// carries the persisted model_info blob (mode, supports_vision, ...)
-		// from POST /model/new.
-		var entries []string
-		for _, e := range m.models {
+		// Every row carries the model_info last written under its name, as
+		// LiteLLM persists the model_info blob from POST /model/new; a
+		// duplicate is a second POST /model/new of the same body.
+		row := func(id, name string) string {
 			info := map[string]any{}
-			for k, v := range m.lastModelInfo[e.ModelName] {
+			for k, v := range m.lastModelInfo[name] {
 				info[k] = v
 			}
-			info["id"] = e.ModelID
+			info["id"] = id
 			infoJSON, _ := json.Marshal(info)
-			entries = append(entries, fmt.Sprintf(
+			return fmt.Sprintf(
 				`{"model_id":%q,"model_name":%q,"litellm_params":{},"model_info":%s}`,
-				e.ModelID, e.ModelName, infoJSON,
-			))
+				id, name, infoJSON,
+			)
 		}
-		// Injected duplicate rows are real rows to LiteLLM, so the
-		// unfiltered list carries them too (GetModelIDsByName reads it).
-		for name, dups := range m.dupModelRows {
-			for _, dupID := range dups {
-				entries = append(entries, fmt.Sprintf(
-					`{"model_id":%q,"model_name":%q,"litellm_params":{},"model_info":{"id":%q}}`,
-					dupID, name, dupID,
-				))
+		// Real LiteLLM returns EVERY deployment row for a name (duplicates
+		// allowed). Duplicates come FIRST: a first-row read then sees a dup
+		// id != the tracked id, the adversarial case for the id-drift
+		// regression tests. Names are sorted so pages are stable.
+		names := make([]string, 0, len(m.models))
+		if modelName != "" {
+			names = append(names, modelName)
+		} else {
+			seen := map[string]bool{}
+			for _, e := range m.models {
+				seen[e.ModelName] = true
+			}
+			for name := range m.dupModelRows {
+				seen[name] = true
+			}
+			for name := range seen {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+		}
+		var rows []string
+		for _, name := range names {
+			for _, dupID := range m.dupModelRows[name] {
+				rows = append(rows, row(dupID, name))
+			}
+			if e, ok := m.models[name]; ok {
+				rows = append(rows, row(e.ModelID, name))
 			}
 		}
-		return []byte(fmt.Sprintf(`{"data":[%s]}`, strings.Join(entries, ",")))
+		page, size := 1, 50
+		if v, err := strconv.Atoi(q.Get("page")); err == nil && v > 0 {
+			page = v
+		}
+		if v, err := strconv.Atoi(q.Get("size")); err == nil && v > 0 {
+			size = v
+		}
+		lo, hi := min((page-1)*size, len(rows)), min(page*size, len(rows))
+		return []byte(fmt.Sprintf(`{"data":[%s],"total_count":%d,"current_page":%d,"total_pages":%d,"size":%d}`,
+			strings.Join(rows[lo:hi], ","), len(rows), page, (len(rows)+size-1)/size, size))
 	}
 
 	// ── Team routes ───────────────────────────────

@@ -17,11 +17,11 @@ import (
 //
 // Guards the reconcile-storm class where LiteLLM accepts POST /model/new
 // (HTTP 200, returns a fresh model_id) but the entry never becomes visible
-// to the operator's existence probe (GET /model/info) — "created-but-not-
+// to the operator's existence probe (GET /v2/model/info) — "created-but-not-
 // listed". Each reconcile then clears the stored ModelID and re-POSTs at
 // reconcile speed. Observed in prod with use_in_pass_through models on an
 // incompatible LiteLLM build. (Router pseudo-models hit the same invisible-
-// to-/model/info trait but are handled earlier by isRouterModel, which skips
+// to-/v2/model/info trait but are handled earlier by isRouterModel, which skips
 // the existence probe entirely, so they never reach this breaker.)
 const EnvRecreateLimitPerMin = "LITELLM_OPERATOR_RECREATE_LIMIT_PER_MIN"
 

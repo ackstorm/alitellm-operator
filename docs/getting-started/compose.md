@@ -34,12 +34,6 @@ alitellm-lite:
   restart: unless-stopped
 ```
 
-!!! warning "LiteLLM with no models"
-    A LiteLLM proxy that holds no model at all answers `500` on
-    `GET /model/info` instead of an empty list, so the first `LiteLLMModel`
-    is retried forever. Fix proposed upstream:
-    [BerriAI/litellm#57501](https://github.com/BerriAI/litellm/pull/57501).
-
 ## The config folder
 
 - Every `*.yaml` / `*.yml` file under the folder, in any subfolder, is read.
