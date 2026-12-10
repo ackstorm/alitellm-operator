@@ -324,7 +324,7 @@ func TestModel_DeletionPath_IssuesDeleteAndRemovesFinalizer(t *testing.T) {
 //
 // Create a Model with ModelID="" in status (stale status); the
 // reconciler should call GetModelInfoByName to resolve the ID, then issue
-// POST /model/delete. Assert Reads increments (the GET /model/info?model_name=)
+// POST /model/delete. Assert Reads increments (the GET /v2/model/info?model=)
 // and Mutations increments (the POST /model/delete).
 func TestModel_DeletionPath_StaleStatus_NameResolveFallback(t *testing.T) {
 	ctx := context.Background()
@@ -403,10 +403,10 @@ func TestModel_DeletionPath_StaleStatus_NameResolveFallback(t *testing.T) {
 	readsAfterDelete := mockServer.Reads()
 	mutationsAfterDelete := mockServer.Mutations()
 
-	// Reads should have increased (the GET /model/info?model_name= call).
+	// Reads should have increased (the GET /v2/model/info?model= call).
 	readsIncrease := readsAfterDelete - readsBeforeDelete
 	if readsIncrease < 1 {
-		t.Errorf("expected at least 1 additional read (GET /model/info?model_name=) during name-resolve fallback; got delta=%d",
+		t.Errorf("expected at least 1 additional read (GET /v2/model/info?model=) during name-resolve fallback; got delta=%d",
 			readsIncrease)
 	}
 	// Mutations should have increased (the POST /model/delete call).
@@ -514,7 +514,7 @@ func TestModel_FirstReconcile_CreateNew_NoDrift(t *testing.T) {
 //
 // A router pseudo-model (litellm_params.model "auto_router/…") is accepted
 // by LiteLLM (200 + id) but lives in the in-memory router, not the DB model
-// table, so GET /model/info never lists it (the mock mirrors this). Without
+// table, so GET /v2/model/info never lists it (the mock mirrors this). Without
 // the router-aware skip, the existence probe would read empty, clear the
 // ModelID, and re-POST every reconcile — a storm with an ever-changing id.
 // This asserts the router CR reaches a STABLE Ready=Synced with exactly one
@@ -1693,15 +1693,14 @@ func TestModel_401FastPath_InvalidatesCache(t *testing.T) {
 // TestModel_MockStateful_TracksCreatedModels — Task 2 Test 4.
 //
 // The mock must track stateful model state across the POST /model/new →
-// GET /model/info round-trip. This is required for:
+// GET /v2/model/info round-trip. This is required for:
 // - Test 3 (stale-status name-resolve fallback)
 // - drift-correction tests
 // - Correct UUID assignment and persistence across reconciles
 //
 // Procedure: POST /model/new with model_name=test-stateful. Then
-// GET /model/info?model_name=test-stateful. Assert the returned model_info.id
-// matches what POST returned. Then GET /model/info?litellm_model_id=<returned_id>.
-// Assert same entry.
+// GET /v2/model/info?model=test-stateful. Assert the returned model_info.id
+// matches what POST returned.
 func TestModel_MockStateful_TracksCreatedModels(t *testing.T) {
 	// This is a direct mock unit test — no envtest manager needed.
 	// We use the suite's global mockServer.
@@ -1729,25 +1728,13 @@ func TestModel_MockStateful_TracksCreatedModels(t *testing.T) {
 	}
 	t.Logf("POST /model/new assigned modelID=%q", assignedID)
 
-	// GET /model/info?model_name=<name>
-	getByNameResp, err := doMockRequest(t, "GET", mockServer.URL()+"/model/info?model_name="+modelName, "")
+	// GET /v2/model/info?model=<name>
+	getByNameResp, err := doMockRequest(t, "GET", mockServer.URL()+"/v2/model/info?model="+modelName, "")
 	if err != nil {
-		t.Fatalf("GET /model/info?model_name= failed: %v", err)
+		t.Fatalf("GET /v2/model/info?model= failed: %v", err)
 	}
 	if !strings.Contains(getByNameResp, assignedID) {
-		t.Errorf("GET /model/info?model_name= response should contain modelID %q; got %s", assignedID, getByNameResp)
-	}
-
-	// GET /model/info?litellm_model_id=<id>
-	getByIDResp, err := doMockRequest(t, "GET", mockServer.URL()+"/model/info?litellm_model_id="+assignedID, "")
-	if err != nil {
-		t.Fatalf("GET /model/info?litellm_model_id= failed: %v", err)
-	}
-	if !strings.Contains(getByIDResp, assignedID) {
-		t.Errorf("GET /model/info?litellm_model_id= response should contain modelID %q; got %s", assignedID, getByIDResp)
-	}
-	if !strings.Contains(getByIDResp, modelName) {
-		t.Errorf("GET /model/info?litellm_model_id= response should contain modelName %q; got %s", modelName, getByIDResp)
+		t.Errorf("GET /v2/model/info?model= response should contain modelID %q; got %s", assignedID, getByNameResp)
 	}
 
 	// Verify ResetModels clears the state.
@@ -1756,8 +1743,8 @@ func TestModel_MockStateful_TracksCreatedModels(t *testing.T) {
 	if afterReset != "" {
 		t.Errorf("after ResetModels(), GetModelID(%q) should return empty; got %q", modelName, afterReset)
 	}
-	t.Logf("TestModel_MockStateful_TracksCreatedModels PASS — assigned=%q, by-name=%t, by-id=%t, reset=%t",
-		assignedID, strings.Contains(getByNameResp, assignedID), strings.Contains(getByIDResp, assignedID), afterReset == "")
+	t.Logf("TestModel_MockStateful_TracksCreatedModels PASS — assigned=%q, by-name=%t, reset=%t",
+		assignedID, strings.Contains(getByNameResp, assignedID), afterReset == "")
 }
 
 // doMockRequest is a test helper that makes an HTTP request to the mock server.
@@ -2488,7 +2475,7 @@ func TestSafetyRelist_PrunesDuplicates(t *testing.T) {
 	converged := false
 	for time.Now().Before(deadline) {
 		// suiteLLMClient has no read cache: this reads mock ground truth,
-		// not the operator client's cached GET /model/info.
+		// not the operator client's cached GET /v2/model/info.
 		ids, err := suiteLLMClient.GetModelIDsByName(ctx, "dup-prune")
 		if err == nil {
 			finalIDs = ids
@@ -2912,7 +2899,7 @@ func TestModel_RedactionCanary_AC_S1(t *testing.T) {
 		sawModelInfoRead := false
 		for time.Now().Before(deadline) {
 			for _, call := range mockServer.Recorded() {
-				if call.Method == http.MethodGet && call.Path == "/model/info" {
+				if call.Method == http.MethodGet && call.Path == "/v2/model/info" {
 					sawModelInfoRead = true
 					break
 				}
@@ -2924,9 +2911,9 @@ func TestModel_RedactionCanary_AC_S1(t *testing.T) {
 		}
 		logText := sink.String()
 		if !sawModelInfoRead {
-			t.Fatalf("[5xx] transient /model/info read not observed within 3s; reads=%d logBytes=%d", mockServer.Reads(), len(logText))
+			t.Fatalf("[5xx] transient /v2/model/info read not observed within 3s; reads=%d logBytes=%d", mockServer.Reads(), len(logText))
 		}
-		t.Logf("[5xx] transient /model/info read observed; log captured %d bytes", len(logText))
+		t.Logf("[5xx] transient /v2/model/info read observed; log captured %d bytes", len(logText))
 
 		// On the 5xx path, OWN-09 leaves the previous status unchanged (no writeStatus
 		// call on transient error path). Capture whatever status exists.

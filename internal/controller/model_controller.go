@@ -64,7 +64,7 @@ const recreateThrottleBackoff = 5 * time.Minute
 // isRouterModel reports whether the rendered litellm_params describe a LiteLLM
 // router pseudo-model (semantic auto-router or complexity-router). LiteLLM
 // stores these in its in-memory router, NOT the DB model table, so they are
-// invisible to GET /model/info — the operator's existence probe can never
+// invisible to GET /v2/model/info — the operator's existence probe can never
 // resolve them, and a naive probe would loop forever clearing the ModelID and
 // re-POSTing (LiteLLM answers "already exists, ignoring" with a fresh id each
 // time). Recognised by the `auto_router/` provider prefix on `model` (both
@@ -515,7 +515,7 @@ func (r *ModelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	currentRenderedHash := fmt.Sprintf("%x", sum)
 
 	// Router pseudo-models (auto_router/complexity_router) live in LiteLLM's
-	// in-memory router, not the DB model table, so GET /model/info never
+	// in-memory router, not the DB model table, so GET /v2/model/info never
 	// returns them. The existence probe (Step 7b) and the safety re-list
 	// would loop forever clearing the ModelID and re-POSTing. Detect them
 	// once and skip the probe; they reconcile by hash-equal steady state.
@@ -532,7 +532,7 @@ func (r *ModelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// by MCPServer / Team / A2AAgent. LiteLLM 1.83.10 rejects
 	// GET /model/info?litellm_model_id=<id> with HTTP 400, so the probe
 	// resolves by name via GetModelIDsByName, which filters the unfiltered
-	// GET /model/info served from the Client's read cache.
+	// GET /v2/model/info served from the Client's read cache.
 	//
 	// 401 behavior changed by the migration: previously this path returned
 	// the 401 verbatim for controller-runtime backoff. Now the helper
@@ -541,15 +541,15 @@ func (r *ModelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// recovery (Connection re-probe wakes the cache + transitionReady
 	// re-enqueues dependent models) without the per-CR backoff spike.
 	//
-	// Cost: one shared GET /model/info per read-cache window, not one per
+	// Cost: one shared GET /v2/model/info per read-cache window, not one per
 	// CR — a relist tick over every Model costs a handful of list reads.
 	// The id set fetched here (probedModelIDs) is reused by the Step 7c
 	// duplicate-prune block below, so both the vanish probe and the prune
-	// share that single GET — no second /model/info call per reconcile.
+	// share that single GET — no second /v2/model/info call per reconcile.
 	//
 	// Skipped on first reconcile (lastRendered.hash empty) — bootstrap
 	// CREATE runs via ModelID empty already. Skipped for router models
-	// (routerModel) — they are structurally invisible to GET /model/info.
+	// (routerModel) — they are structurally invisible to GET /v2/model/info.
 	var probedModelIDs []string
 	if !routerModel && model.Status.LastRendered.ModelID != "" && model.Status.LastRendered.Hash != "" {
 		clear, probeErr := probeVanishedResourceID(ctx,
@@ -568,7 +568,7 @@ func (r *ModelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 					return "", err
 				}
 				// Capture for reuse by the Step 7c duplicate-prune block —
-				// avoids a second GET /model/info on the same reconcile.
+				// avoids a second GET /v2/model/info on the same reconcile.
 				probedModelIDs = ids
 				last := model.Status.LastRendered.ModelID
 				for _, id := range ids {
@@ -599,7 +599,7 @@ func (r *ModelReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl
 	// of stray rows. When the relist sees >1 row for a name, delete the extras
 	// and keep the tracked id. Best-effort: a failed delete is retried on the
 	// next relist and never blocks the reconcile. Skipped for router models
-	// (structurally invisible to GET /model/info) and when no tracked id is
+	// (structurally invisible to GET /v2/model/info) and when no tracked id is
 	// pinned (nothing to keep — the create/adopt path handles that case).
 	if !routerModel && model.Status.LastRendered.ModelID != "" && len(probedModelIDs) > 1 {
 		keep := model.Status.LastRendered.ModelID

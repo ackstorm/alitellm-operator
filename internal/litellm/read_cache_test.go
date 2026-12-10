@@ -15,7 +15,7 @@ import (
 )
 
 // TestReadCache_SharedListAndDropOnWrite — a relist burst's per-model id
-// lookups share ONE GET /model/info, and the operator's own write drops
+// lookups share ONE GET /v2/model/info, and the operator's own write drops
 // the cache so the next lookup is live.
 func TestReadCache_SharedListAndDropOnWrite(t *testing.T) {
 	var gets atomic.Int32

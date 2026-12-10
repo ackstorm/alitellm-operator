@@ -133,7 +133,7 @@ type updateDeployment struct {
 // in internal code review.
 type UpdateDeployment = updateDeployment
 
-// ModelInfoResponse is one entry in a GET /model/info response Data
+// ModelInfoResponse is one entry in a GET /v2/model/info response Data
 // array. The OpenAPI doc is sparse here ({}); shape inferred from spike
 // Probe 2 + bbdsoftware/litellm-operator's known mapping.
 type ModelInfoResponse struct {
@@ -144,9 +144,10 @@ type ModelInfoResponse struct {
 	Extra         map[string]any `json:"-"`
 }
 
-// ModelListResponse is the envelope returned by GET /model/info.
+// ModelListResponse is the envelope returned by GET /v2/model/info.
 type ModelListResponse struct {
-	Data []ModelInfoResponse `json:"data"`
+	Data       []ModelInfoResponse `json:"data"`
+	TotalPages int                 `json:"total_pages"` // /v2/model/info pagination
 }
 
 // ModelDeleteRequest is the POST /model/delete request body.
