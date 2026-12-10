@@ -49,7 +49,7 @@ work happens when you debug it.
 | Ctx | Where it runs | Tools available | Examples |
 |-----|---------------|-----------------|----------|
 | **A** Devtools container | inside `litellm-devtools:latest` via `scripts/dev.sh` (auto-wrapped by the `container_target` macro) | go, helm, kind, kubectl, golangci-lint, controller-gen, setup-envtest, kustomize, crd-ref-docs | `gen-*`, `test-*`, `qa-*` (except gates), `build-operator`/`build-installer`, `install`/`deploy`, `helm-sync*`/`deploy-kustomize-sync*`, `cluster-*`, `e2e-run`/`e2e-focus`, `shell` |
-| **B** Host + docker | directly on the host (needs only the docker CLI/daemon) | docker, kind | `build-image`, `build-image-mock`, `docker-push`/`docker-load`/`docker-buildx`, `doctor`, `ensure-inotify`, gate orchestrator `verify`, `release-bump`/`release-cut`, `operator-redeploy`, `e2e-full` (orchestrates context-A children) |
+| **B** Host + docker | directly on the host (needs only the docker CLI/daemon) | docker, kind | `build-image`, `build-image-mock`, `docker-push`/`docker-load`/`docker-buildx`, `doctor`, `ensure-inotify`, gate orchestrator `verify`, `release-bump`/`release-cut`, `operator-redeploy`, `lite-smoke`, `e2e-full` (orchestrates context-A children) |
 | **C** Kubernetes infra | host `kubectl` against the kind cluster (kubeconfig at `./.gocache/kube/config`) | kubectl | `wait-*`, `logs-*`, `watch-crs`, `pf-*`, `mock-mode` |
 
 > **Context C caveat — these targets are NOT auto-routed.** `wait-*`,
@@ -157,6 +157,7 @@ the Makefile, and `scripts/cluster.sh` only knows `up`, `hydrate`, `sync`,
 | `test-unit-pkg PKG=…` | A | Unit tests for one package. |
 | `test-envtest-pkg PKG=… [FOCUS=…] [TIMEOUT=…]` | A | envtest for one package. |
 | `test-smoke-idempotency` | A | Accelerated AC-R1 idempotency smoke (10s). |
+| `lite-smoke [TIMEOUT=…]` | B | Build the lite image, run `examples/compose` against a LiteLLM started with no config file, wait for the example model and team (~5m; needs port 4000). CI job `Lite smoke`. |
 
 ### QA / security (`qa-`)
 | Target | Ctx | Description |

@@ -9,18 +9,18 @@ workflows) and to `.github/workflows/*.yml` (authoritative source).
 `ci.yml` triggers exclusively on `pull_request` against `main`. The
 `protect-main` ruleset blocks only force-push and deletion of `main`;
 GitHub does NOT require the checks (Lint / Unit / Envtest / Security /
-E2E (kind + helm + ginkgo)), so merging on green is a convention, not a
+E2E (kind + helm + ginkgo) / Lite smoke (compose)), so merging on green is a convention, not a
 gate. The post-merge `main` SHA is
 content-identical to the PR head SHA — re-running CI on push to main
 would be pure dup, so it is intentionally not wired.
 
-| Event                                 | lint | unit | envtest | security | e2e |
-| ------------------------------------- | ---- | ---- | ------- | -------- | --- |
-| push: feature branch (no PR open)     |  -   |  -   |    -    |    -     |  -  |
-| pull_request → main                   |  ✓   |  ✓   |    ✓    |    ✓     |  ✓  |
-| pull_request → main (draft)           |  ✓   |  ✓   |    ✓    |    ✓     |  -  |
-| push: main (post-merge, non-release)  |  -   |  -   |    -    |    -     |  -  |
-| push: main, `chore(release): v*`      |  -   |  -   |    -    |    -     |  -  |
+| Event                                 | lint | unit | envtest | security | e2e + lite smoke |
+| ------------------------------------- | ---- | ---- | ------- | -------- | ---------------- |
+| push: feature branch (no PR open)     |  -   |  -   |    -    |    -     |        -        |
+| pull_request → main                   |  ✓   |  ✓   |    ✓    |    ✓     |        ✓        |
+| pull_request → main (draft)           |  ✓   |  ✓   |    ✓    |    ✓     |        -        |
+| push: main (post-merge, non-release)  |  -   |  -   |    -    |    -     |        -        |
+| push: main, `chore(release): v*`      |  -   |  -   |    -    |    -     |        -        |
 
 Rationale:
 
@@ -30,7 +30,11 @@ Rationale:
   pushes to the PR branch supersede via `cancel-in-progress: true`.
 - **PR → main**: full pre-merge gate INCLUDING e2e. The PR is the
   merge boundary — a broken e2e here blocks merge instead of breaking
-  main after the fact. Draft PRs skip e2e (the rest still run).
+  main after the fact. Draft PRs skip e2e and lite smoke (the rest still
+  run). Lite smoke (`make lite-smoke`) runs the lite image in
+  `examples/compose` against a config-less LiteLLM, a fresh install the
+  Helm-based e2e cannot produce; it runs on every PR because lite runs the
+  whole manager.
 - **Post-merge main push**: 0 CI runs. The merged commit's content was
   already validated as the PR head.
   Re-running envtest / security on the merge SHA would catch nothing
@@ -77,7 +81,7 @@ success on docs-only changes (skip-condition pattern).
 | Stage                         | Local command                                                                                         | Workflow(s) fired                                                                  | Job-level gate (`if:`)                                              | Outcome                                                                                                            |
 | ----------------------------- | ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | Dev branch push (no PR)       | `git push origin <branch>`                                                                            | `govulncheck.yml` only                                                             | branch trigger                                                      | Zero `ci.yml` cost.                                                     |
-| PR open / sync                | `gh pr create --base main`                                                                            | `ci.yml` (lint + unit + envtest + security + **e2e**), `docs.yml` build-test, `pr-labeler.yml` | `pull_request: main` (non-draft for e2e)                | Merge only when all five checks are green (not enforced). Draft PRs skip e2e only.                               |
+| PR open / sync                | `gh pr create --base main`                                                                            | `ci.yml` (lint + unit + envtest + security + **e2e** + lite smoke), `docs.yml` build-test, `pr-labeler.yml` | `pull_request: main` (non-draft for e2e)                | Merge only when all six checks are green (not enforced). Draft PRs skip e2e and lite smoke only.                               |
 | Merge PR to main              | `gh pr merge N --merge --delete-branch`                                                               | `docs.yml` deploys `latest`+`dev`. `ci.yml` NOT fired (no push trigger).           | n/a (`ci.yml` only listens to `pull_request`)                       | Zero `ci.yml` cost on merge. Merge SHA content already validated as PR head.                                       |
 | Release commit                | `git commit --allow-empty -m 'chore(release): vX.Y.Z'` → `git push origin main`     | `release.yml` (active), `docs.yml`. `ci.yml` NOT fired (no push trigger).          | `startsWith(head_commit.message, 'chore(release): v')`              | release.yml runs unit + envtest-fast sanity, bumps manifests, goreleaser, cosign keyless OIDC, CycloneDX SBOM, helm OCI push, **tag created LAST**. |
 | Tag push (rare manual)        | `git tag vX.Y.Z && git push origin vX.Y.Z`                                                            | `docs.yml` (mike deploy stable / preview alias)                                    | `startsWith(github.ref, 'refs/tags/v')`                             | Versioned doc set deployed; container/chart NOT rebuilt (those rely on the chore-commit path)                       |
@@ -87,7 +91,7 @@ success on docs-only changes (skip-condition pattern).
 | Trigger                          | `ci.yml` (jobs that run)                  | `release.yml` | `docs.yml`           | `govulncheck.yml` | `pr-labeler.yml` | `devtools-image.yml` |
 | -------------------------------- | ----------------------------------------- | ------------- | -------------------- | ----------------- | ---------------- | -------------------- |
 | `push: <feature-branch>`         | n/a (not triggered)                       | n/a           | (no deploy)          | n/a               | n/a              | n/a                  |
-| `pull_request: main`             | ✅ lint + unit + envtest + security + **e2e** | n/a       | ✅ build-test (strict) | ✅              | ✅               | ✅ only if Dockerfile.devtools changes |
+| `pull_request: main`             | ✅ lint + unit + envtest + security + **e2e** + lite smoke | n/a       | ✅ build-test (strict) | ✅              | ✅               | ✅ only if Dockerfile.devtools changes |
 | `push: main` (regular merge)     | n/a (not triggered)                       | skipped       | ✅ deploy `latest`+`dev` | n/a           | n/a              | ✅ only if Dockerfile.devtools changed in merge |
 | `push: main` (`chore(release):`) | n/a (not triggered)                       | ✅ active     | ✅ deploy `latest`+`dev` (during the run); tag-push step later triggers `docs.yml` again for `stable` | n/a | n/a | n/a |
 | `push: tags v*`                  | n/a                                       | n/a           | ✅ deploy stable alias (or `preview` for `-alpha`/`-beta`/`-rc`) | n/a | n/a | n/a |
