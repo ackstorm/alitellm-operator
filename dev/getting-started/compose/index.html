@@ -1866,8 +1866,10 @@ is retried forever. Fix proposed upstream:
 <ul>
 <li>Every <code>*.yaml</code> / <code>*.yml</code> file under the folder, in any subfolder, is read.
   A file can hold several documents separated by <code>---</code>.</li>
-<li>Accepted kinds: <code>v1</code> <code>Secret</code> and every <code>litellm.ackstorm.ai/v1alpha1</code> kind
-  except <code>LiteLLMKey</code>. Anything else stops startup with the file name.</li>
+<li>Loaded kinds: <code>v1</code> <code>Secret</code> and every <code>litellm.ackstorm.ai/v1alpha1</code> kind
+  except <code>LiteLLMKey</code>. Other documents (an <code>ExternalSecret</code>, a
+  <code>kustomization.yaml</code>, a <code>LiteLLMKey</code>) are skipped and logged, so a copy of
+  your GitOps folder works as is.</li>
 <li><code>metadata.namespace</code> is ignored: everything lands in one namespace, so files
   written for a cluster work unchanged.</li>
 <li>The folder must hold the <code>LiteLLMConnection</code> (named <code>default</code>) that points
@@ -1895,7 +1897,8 @@ container's environment. Write an ordinary <code>Secret</code> with <code>string
 <a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a><span class="w">  </span><span class="nt">LITELLM_MASTER_KEY</span><span class="p">:</span><span class="w"> </span><span class="s">"${LITELLM_MASTER_KEY}"</span>
 </code></pre></div>
 <ul>
-<li><code>${VAR}</code> works in any string of any file, not only in Secrets.</li>
+<li><code>${VAR}</code> works in any string of any loaded document, not only in Secrets.
+  Skipped documents are not read, so their variables need not be set.</li>
 <li>An unset variable stops startup, naming the file and the variable. A
   variable set to an empty string is accepted.</li>
 <li>A bare <code>$</code> is left alone, so Discovery filter regexes such as <code>^gpt-.*$</code>
@@ -1914,7 +1917,7 @@ container's environment. Write an ordinary <code>Secret</code> with <code>string
 </ul>
 <h2 id="not-supported">Not supported<a class="headerlink" href="#not-supported" title="Permanent link">&para;</a></h2>
 <ul>
-<li><code>LiteLLMKey</code>: startup fails if the folder holds one.</li>
+<li><code>LiteLLMKey</code>: skipped and logged.</li>
 <li><code>kubectl</code>: there is no API to query; CR status shows in the logs.</li>
 <li>ToolHive discovery (<code>LiteLLMMCPServerDiscovery</code> <code>type: toolhive</code>): there is
   no ToolHive in Compose, so it finds nothing.</li>
