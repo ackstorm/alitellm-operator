@@ -1855,13 +1855,6 @@ LiteLLM and lite, plus a config folder with a connection, a model and a team.</p
 <a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lite-data:/data</span>
 <a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
 </code></pre></div>
-<div class="admonition warning">
-<p class="admonition-title">LiteLLM with no models</p>
-<p>A LiteLLM proxy that holds no model at all answers <code>500</code> on
-<code>GET /model/info</code> instead of an empty list, so the first <code>LiteLLMModel</code>
-is retried forever. Fix proposed upstream:
-<a href="https://github.com/BerriAI/litellm/pull/57501">BerriAI/litellm#57501</a>.</p>
-</div>
 <h2 id="the-config-folder">The config folder<a class="headerlink" href="#the-config-folder" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Every <code>*.yaml</code> / <code>*.yml</code> file under the folder, in any subfolder, is read.
