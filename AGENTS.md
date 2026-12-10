@@ -1688,6 +1688,12 @@ empty list on an empty proxy since at least v1.83.10.
 WHY IT FAILED: on a fresh LiteLLM the first `LiteLLMModel` never got created
 (the lite Compose stack hit it). Upstream fix for v1:
 [BerriAI/litellm#57501](https://github.com/BerriAI/litellm/pull/57501).
+ALSO: v1 lists every `model_group_alias` (and expanded wildcard) as an extra
+row named after the alias but carrying the TARGET's id (prod 2026-12-10: 206
+v1 rows = 177 models + 29 aliases). A `LiteLLMModel` named like an alias would
+then prune, replace or delete the target's row. v2 lists neither. Its
+`a2a/<agent>` rows (keys with restricted agent access only) can never match a
+CR: Kubernetes names have no `/`.
 
 ## Repository-specific patterns
 
