@@ -40,6 +40,12 @@ services:
     depends_on:
       - litellm
     restart: unless-stopped
+    healthcheck:   # healthy once LiteLLM accepts the master key
+      test: ["CMD", "/alitellm-operator-lite", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 90s
 
 volumes:
   pgdata: {}

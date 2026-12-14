@@ -1718,6 +1718,10 @@ CR: Kubernetes names have no `/`.
     targets, and the `test-unit` exclusion regex is anchored
     (`(controller|toolhive|lite)(/|$$)`): unanchored, `lite` also drops
     `internal/litellm`.
+  - Healthcheck: `alitellm-operator-lite healthcheck` GETs the process's own
+    `/readyz` (port from `HEALTH_PROBE_BIND_ADDRESS`), which fails until the
+    connection is `Usable()` (`app.Options.ReadyOnConnection`, lite only; the
+    operator's readyz stays a ping). `lite-smoke` runs `up --wait`.
   - Measured 2026-12-09: image 222 MB, ~220 MiB memory for the container,
     `starting manager` ~3s after start.
   - `make lite-smoke` (CI job `Lite smoke`, every PR) runs the Compose example

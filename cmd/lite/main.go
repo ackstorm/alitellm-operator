@@ -2,10 +2,12 @@
 
 // Command alitellm-operator-lite runs the operator inside Docker Compose:
 // CRs from CONFIG_DIR, secrets from env, a private apiserver on DATA_DIR.
+// "alitellm-operator-lite healthcheck" probes a running instance instead.
 package main
 
 import (
 	"flag"
+	"fmt"
 	"os"
 
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -16,6 +18,15 @@ import (
 )
 
 func main() {
+	probeAddr := app.EnvOr("HEALTH_PROBE_BIND_ADDRESS", ":8081")
+	if len(os.Args) == 2 && os.Args[1] == "healthcheck" {
+		if err := lite.Healthcheck(probeAddr); err != nil {
+			fmt.Fprintln(os.Stderr, "unhealthy:", err)
+			os.Exit(1)
+		}
+		return
+	}
+
 	opts := zap.Options{Development: true}
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -26,9 +37,10 @@ func main() {
 		DataDir:   app.EnvOr("DATA_DIR", "/data"),
 		CRDDir:    app.EnvOr("CRD_DIR", "/crds"),
 		App: app.Options{
-			MetricsAddr:    app.EnvOr("METRICS_BIND_ADDRESS", ":8080"),
-			ProbeAddr:      app.EnvOr("HEALTH_PROBE_BIND_ADDRESS", ":8081"),
-			WatchNamespace: app.EnvOr("WATCH_NAMESPACE", "default"),
+			MetricsAddr:       app.EnvOr("METRICS_BIND_ADDRESS", ":8080"),
+			ProbeAddr:         probeAddr,
+			WatchNamespace:    app.EnvOr("WATCH_NAMESPACE", "default"),
+			ReadyOnConnection: true,
 		},
 	}
 	if err := lite.Run(ctrl.SetupSignalHandler(), cfg); err != nil {

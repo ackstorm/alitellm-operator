@@ -6,8 +6,10 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,4 +142,107 @@ func waitForCall(t *testing.T, m *mock.MockServer, method, path string) mock.Rec
 		t.Fatalf("%s %s not called within 120s", method, path)
 	}
 	return hit
+}
+
+// Healthy only once LiteLLM accepts the master key; a bad key, LiteLLM down
+// or an unreadable folder never pass.
+func TestHealthcheck(t *testing.T) {
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Fatal("KUBEBUILDER_ASSETS is unset: run via make test-envtest-pkg PKG=./internal/lite/...")
+	}
+	ctrl.SetLogger(zap.New(zap.UseDevMode(true)))
+	t.Setenv("LITE_TEST_MASTER_KEY", "sk-master-test")
+
+	run := func(t *testing.T, endpoint string) string {
+		cfgDir := t.TempDir()
+		writeFile(t, cfgDir, "connection.yaml", fmt.Sprintf(connectionYAML, endpoint))
+		probe := freeAddr(t)
+		stop := startLite(t, Config{
+			ConfigDir: cfgDir,
+			DataDir:   t.TempDir(),
+			CRDDir:    filepath.Join("..", "..", "config", "crd", "bases"),
+			App: app.Options{
+				WatchNamespace:     "default",
+				MetricsAddr:        "0",
+				ProbeAddr:          probe,
+				SkipNameValidation: true,
+				ReadyOnConnection:  true,
+			},
+		})
+		t.Cleanup(stop)
+		return probe
+	}
+	// Up but not ready: /readyz answers (500), never 200.
+	staysUnhealthy := func(t *testing.T, probe string) {
+		pollHealth(t, probe, 120*time.Second, func(err error) bool {
+			return err != nil && strings.Contains(err.Error(), "answered")
+		})
+		time.Sleep(5 * time.Second) // the connection probe has had its first answers
+		if err := Healthcheck(probe); err == nil {
+			t.Fatal("healthcheck passed")
+		}
+	}
+
+	t.Run("healthy", func(t *testing.T) {
+		m := mock.NewServer(t)
+		defer m.Close()
+		pollHealth(t, run(t, m.URL()), 120*time.Second, func(err error) bool { return err == nil })
+	})
+
+	t.Run("wrong master key", func(t *testing.T) {
+		m := mock.NewServer(t)
+		defer m.Close()
+		m.SetMode(mock.Mode401)
+		probe := run(t, m.URL())
+		waitForCall(t, m, "POST", "/key/health")
+		staysUnhealthy(t, probe)
+	})
+
+	t.Run("LiteLLM down", func(t *testing.T) {
+		staysUnhealthy(t, run(t, "http://"+freeAddr(t)))
+	})
+
+	t.Run("unreadable folder", func(t *testing.T) {
+		cfgDir := t.TempDir()
+		writeFile(t, cfgDir, "connection.yaml", fmt.Sprintf(connectionYAML, "http://127.0.0.1:1"))
+		if err := os.Chmod(cfgDir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(cfgDir, 0o700) })
+		probe := freeAddr(t)
+		err := Run(context.Background(), Config{
+			ConfigDir: cfgDir,
+			DataDir:   t.TempDir(),
+			App:       app.Options{WatchNamespace: "default", ProbeAddr: probe, ReadyOnConnection: true},
+		})
+		if err == nil {
+			t.Fatal("Run started on an unreadable folder")
+		}
+		if err := Healthcheck(probe); err == nil {
+			t.Fatal("healthcheck passed after Run failed")
+		}
+	})
+}
+
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	return l.Addr().String()
+}
+
+func pollHealth(t *testing.T, probe string, timeout time.Duration, done func(error) bool) {
+	t.Helper()
+	var last error
+	err := wait.PollUntilContextTimeout(context.Background(), 200*time.Millisecond, timeout, true,
+		func(context.Context) (bool, error) {
+			last = Healthcheck(probe)
+			return done(last), nil
+		})
+	if err != nil {
+		t.Fatalf("healthcheck state not reached within %s; last: %v", timeout, last)
+	}
 }

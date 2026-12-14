@@ -18,7 +18,16 @@ printf 'POSTGRES_PASSWORD=lite-smoke\nLITELLM_MASTER_KEY=sk-lite-smoke-012345678
 dc=(docker compose -p lite-smoke --env-file "${env_file}")
 trap '"${dc[@]}" down -v >/dev/null 2>&1; rm -f "${env_file}"' EXIT
 
-"${dc[@]}" up -d --build
+"${dc[@]}" build
+# --wait fails once lite turns unhealthy (bad config, key, LiteLLM down).
+# Not --wait-timeout: Compose 2.26 exits 0 when it expires.
+start=${SECONDS}
+if ! timeout "${timeout_s}" "${dc[@]}" up -d --wait; then
+  echo "FAIL: stack not healthy within ${timeout_s}s" >&2
+  "${dc[@]}" logs --tail 80 alitellm-lite >&2
+  exit 1
+fi
+echo "lite-smoke: stack healthy after $((SECONDS - start))s"
 
 # Exactly one gpt-4o-mini row (a second one means recreate churn) and the
 # platform team, read inside the LiteLLM container with its own master key.
