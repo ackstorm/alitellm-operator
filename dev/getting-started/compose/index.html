@@ -649,6 +649,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#healthcheck" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Healthcheck
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-config-folder" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1744,6 +1755,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#healthcheck" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Healthcheck
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#the-config-folder" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1841,7 +1863,7 @@ Discovery refreshes.</p>
 LiteLLM and lite, plus a config folder with a connection, a model and a team.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nb">cd</span><span class="w"> </span>examples/compose
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>cp<span class="w"> </span>.env.example<span class="w"> </span>.env<span class="w">        </span><span class="c1"># set the master key, Postgres password, provider key</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>docker<span class="w"> </span>compose<span class="w"> </span>up<span class="w"> </span>-d<span class="w"> </span>--wait
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>docker<span class="w"> </span>compose<span class="w"> </span>logs<span class="w"> </span>-f<span class="w"> </span>alitellm-lite
 </code></pre></div>
 <p>The lite service:</p>
@@ -1854,7 +1876,36 @@ LiteLLM and lite, plus a config folder with a connection, a model and a team.</p
 <a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">./config:/config:ro</span>
 <a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">lite-data:/data</span>
 <a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span><span class="nt">restart</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">unless-stopped</span>
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">  </span><span class="nt">healthcheck</span><span class="p">:</span>
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">    </span><span class="nt">test</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"CMD"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"/alitellm-operator-lite"</span><span class="p p-Indicator">,</span><span class="w"> </span><span class="s">"healthcheck"</span><span class="p p-Indicator">]</span>
+<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">    </span><span class="nt">interval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">5s</span>
+<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">    </span><span class="nt">timeout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3s</span>
+<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">    </span><span class="nt">retries</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">3</span>
+<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="nt">start_period</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">90s</span>
 </code></pre></div>
+<h2 id="healthcheck">Healthcheck<a class="headerlink" href="#healthcheck" title="Permanent link">&para;</a></h2>
+<p><code>/alitellm-operator-lite healthcheck</code> asks the running process for its
+<code>/readyz</code> and exits 0 when it is healthy, 1 when it is not. It needs no shell,
+so it works in the distroless image as an exec-form healthcheck (the block
+above). Healthy means lite read its config folder, started, and LiteLLM
+accepted the master key. Errors on single resources show in the logs and
+do not make it unhealthy.</p>
+<ul>
+<li>Unreadable or invalid config folder: lite exits at start and restarts; it
+  never turns healthy.</li>
+<li>Wrong master key or LiteLLM unreachable: lite keeps running and retrying,
+  and stays unhealthy until LiteLLM answers. Compose does not restart an
+  unhealthy container.</li>
+</ul>
+<p>With <code>docker compose up -d --wait</code>, a deploy fails when lite does not turn
+healthy instead of reporting a crash-looping container as running.</p>
+<p>Measured with the example stack (cold start, LiteLLM v1.111.0): lite turns
+healthy about 30 s after it starts, most of it waiting for LiteLLM to come up;
+<code>up -d --wait</code> returns after about 40 s. With an unreadable config folder it
+fails in about 8 s; with a wrong master key, after about 105 s (<code>start_period</code>
+plus three failed checks). Raise <code>start_period</code> if your LiteLLM takes longer to
+start. Do not rely on <code>--wait-timeout</code>: Compose
+2.26 exits 0 when it expires.</p>
 <h2 id="the-config-folder">The config folder<a class="headerlink" href="#the-config-folder" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Every <code>*.yaml</code> / <code>*.yml</code> file under the folder, in any subfolder, is read.
