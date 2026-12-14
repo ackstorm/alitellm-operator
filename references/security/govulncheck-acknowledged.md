@@ -1,7 +1,7 @@
 # Acknowledged govulncheck residuals
 
-**Date:** 2026-11-17
-**Toolchain at acknowledgement:** Go 1.27.4 (`Dockerfile.devtools` + `go.mod` `toolchain` directive), `golang.org/x/net@v0.60.0`
+**Date:** 2026-12-14
+**Toolchain at acknowledgement:** Go 1.27.5 (`Dockerfile.devtools` + `go.mod` `toolchain` directive), `golang.org/x/net@v0.64.0`
 **Scanner:** `govulncheck@v1.3.0` (pinned in `Dockerfile.devtools::GOVULNCHECK_VERSION`)
 **Invocation:** `./scripts/dev.sh govulncheck ./...`
 
@@ -29,6 +29,11 @@ new reachable advisory must be:
 
 ## History
 
+- 2026-12-14: Bumped the Go toolchain 1.27.4 -> 1.27.5 across all four
+  pinned surfaces and `golang.org/x/net` v0.60.0 -> v0.64.0. Cleared stdlib
+  `GO-2026-7037`, `GO-2026-7038` (encoding/json), `GO-2026-7039`
+  (mime/multipart), `GO-2026-7049`, and `GO-2026-7051` / `GO-2026-7052`
+  (net/http + x/net HTTP/2), published after v0.10.20. The list stays EMPTY.
 - 2026-11-17: Bumped the Go toolchain 1.26.11 -> 1.27.4 across all four
   pinned surfaces. No advisory cleared or added. The list stays EMPTY.
 - 2026-11-16: Bumped the Go toolchain 1.26.10 -> 1.26.11 across all four
