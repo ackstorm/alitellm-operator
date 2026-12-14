@@ -6,6 +6,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -51,6 +52,7 @@ type Options struct {
 	LeaderElect        bool
 	WatchNamespace     string
 	SkipNameValidation bool // tests start the manager twice in one process
+	ReadyOnConnection  bool // lite: /readyz fails until LiteLLM accepts the master key
 }
 
 // NewScheme returns a scheme with client-go types and litellm.ackstorm.ai/v1alpha1.
@@ -680,7 +682,16 @@ func Run(ctx context.Context, cfg *rest.Config, o Options) error {
 	if err := mgr.AddHealthzCheck("healthz", healthz.Ping); err != nil {
 		return fmt.Errorf("unable to set up health check: %w", err)
 	}
-	if err := mgr.AddReadyzCheck("readyz", healthz.Ping); err != nil {
+	readyz := healthz.Ping
+	if o.ReadyOnConnection {
+		readyz = func(*http.Request) error {
+			if !connCache.Snapshot().Usable() {
+				return errors.New("LiteLLM connection not ready")
+			}
+			return nil
+		}
+	}
+	if err := mgr.AddReadyzCheck("readyz", readyz); err != nil {
 		return fmt.Errorf("unable to set up ready check: %w", err)
 	}
 

@@ -16,7 +16,7 @@ LiteLLM and lite, plus a config folder with a connection, a model and a team.
 ```bash
 cd examples/compose
 cp .env.example .env        # set the master key, Postgres password, provider key
-docker compose up -d
+docker compose up -d --wait
 docker compose logs -f alitellm-lite
 ```
 
@@ -32,7 +32,39 @@ alitellm-lite:
     - ./config:/config:ro
     - lite-data:/data
   restart: unless-stopped
+  healthcheck:
+    test: ["CMD", "/alitellm-operator-lite", "healthcheck"]
+    interval: 5s
+    timeout: 3s
+    retries: 3
+    start_period: 90s
 ```
+
+## Healthcheck
+
+`/alitellm-operator-lite healthcheck` asks the running process for its
+`/readyz` and exits 0 when it is healthy, 1 when it is not. It needs no shell,
+so it works in the distroless image as an exec-form healthcheck (the block
+above). Healthy means lite read its config folder, started, and LiteLLM
+accepted the master key. Errors on single resources show in the logs and
+do not make it unhealthy.
+
+- Unreadable or invalid config folder: lite exits at start and restarts; it
+  never turns healthy.
+- Wrong master key or LiteLLM unreachable: lite keeps running and retrying,
+  and stays unhealthy until LiteLLM answers. Compose does not restart an
+  unhealthy container.
+
+With `docker compose up -d --wait`, a deploy fails when lite does not turn
+healthy instead of reporting a crash-looping container as running.
+
+Measured with the example stack (cold start, LiteLLM v1.111.0): lite turns
+healthy about 30 s after it starts, most of it waiting for LiteLLM to come up;
+`up -d --wait` returns after about 40 s. With an unreadable config folder it
+fails in about 8 s; with a wrong master key, after about 105 s (`start_period`
+plus three failed checks). Raise `start_period` if your LiteLLM takes longer to
+start. Do not rely on `--wait-timeout`: Compose
+2.26 exits 0 when it expires.
 
 ## The config folder
 
