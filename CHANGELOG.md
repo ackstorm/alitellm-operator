@@ -97,6 +97,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   real peak hour was $24). Each point is now the spend of the preceding hour.
 
 ### Fixed
+- **`extra_headers` on a `LiteLLMA2AAgent` reaches LiteLLM.** LiteLLM takes a
+  list of client header names to forward; the operator accepted only a map and
+  dropped the list without an error, so an agent never received the caller's
+  `Authorization`. The value is now sent as written, and LiteLLM's rejection of
+  any other shape, the map in the old guide included, shows in the `Ready`
+  condition. Agents that already set `extra_headers` pick it up on their next
+  spec change.
 - **The first `LiteLLMModel` on a LiteLLM with no models is created.** The
   operator read `GET /model/info`, which answers `500` while LiteLLM holds no
   model, so the first model was retried forever. It now reads

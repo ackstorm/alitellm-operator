@@ -51,6 +51,20 @@ func TestBuildAgentConfigFromMerged_ForwardsAgentAccessGroups(t *testing.T) {
 	}
 }
 
+func TestBuildAgentConfigFromMerged_ForwardsExtraHeadersVerbatim(t *testing.T) {
+	for name, want := range map[string]any{
+		"list":                            []any{"authorization"},
+		"wrong shape, LiteLLM rejects it": map[string]any{"X-Tenant": "a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := buildAgentConfigFromMerged(map[string]any{"extra_headers": want}, "n", map[string]any{})
+			if !reflect.DeepEqual(cfg.ExtraHeaders, want) {
+				t.Fatalf("ExtraHeaders = %#v, want %#v", cfg.ExtraHeaders, want)
+			}
+		})
+	}
+}
+
 // a2aSampleCR returns a basic A2AAgent CR exercising the happy path with
 // minimal spec.agentCard.
 func a2aSampleCR(name string) *litellmv1alpha1.LiteLLMA2AAgent {

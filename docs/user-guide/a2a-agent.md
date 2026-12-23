@@ -77,7 +77,7 @@ spec:
       type: bearer
       bearer: "{{AGENT_TOKEN}}"
   params:
-    extra_headers:
+    static_headers:
       X-Tenant: "{{TENANT_ID}}"
   secrets:
     - { as: AGENT_TOKEN, secretRef: { name: agent-creds, key: TOKEN } }
@@ -86,6 +86,20 @@ spec:
 
 `spec.secrets[].as` declared but unreferenced in either bag → Normal
 Event `reason=UnusedSecretRef` (advisory, not a failure).
+
+## Forwarding client headers
+
+`static_headers` sends fixed values. `extra_headers` is a list of header names
+that LiteLLM forwards from the client's request, for an agent that checks the
+caller's own token:
+
+```yaml
+spec:
+  params:
+    extra_headers: [authorization]
+```
+
+Any other shape is rejected by LiteLLM and shows in the `Ready` condition.
 
 ## ProjectionOverride collisions (4)
 
