@@ -23,7 +23,7 @@
       
       
       <link rel="icon" href="../../assets/images/favicon.png">
-      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.2">
+      <meta name="generator" content="mkdocs-ProperDocs 1.6.7, mkdocs-material-9.8.3">
     
     
       
@@ -53,7 +53,7 @@
       
     
     
-    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce(((e,_)=>(e<<5)-e+_.charCodeAt(0)),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
     
       
 
@@ -865,6 +865,17 @@
     <span class="md-ellipsis">
       
         With secret-substituted auth
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#forwarding-client-headers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forwarding client headers
       
     </span>
   </a>
@@ -1805,6 +1816,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#forwarding-client-headers" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Forwarding client headers
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#projectionoverride-collisions-4" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2000,7 +2022,7 @@ map):</p>
 <a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">      </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">bearer</span>
 <a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="w">      </span><span class="nt">bearer</span><span class="p">:</span><span class="w"> </span><span class="s">"{{AGENT_TOKEN}}"</span>
 <a id="__codelineno-2-9" name="__codelineno-2-9" href="#__codelineno-2-9"></a><span class="w">  </span><span class="nt">params</span><span class="p">:</span>
-<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">    </span><span class="nt">extra_headers</span><span class="p">:</span>
+<a id="__codelineno-2-10" name="__codelineno-2-10" href="#__codelineno-2-10"></a><span class="w">    </span><span class="nt">static_headers</span><span class="p">:</span>
 <a id="__codelineno-2-11" name="__codelineno-2-11" href="#__codelineno-2-11"></a><span class="w">      </span><span class="nt">X-Tenant</span><span class="p">:</span><span class="w"> </span><span class="s">"{{TENANT_ID}}"</span>
 <a id="__codelineno-2-12" name="__codelineno-2-12" href="#__codelineno-2-12"></a><span class="w">  </span><span class="nt">secrets</span><span class="p">:</span>
 <a id="__codelineno-2-13" name="__codelineno-2-13" href="#__codelineno-2-13"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> as</span><span class="p">:</span><span class="w"> </span><span class="nv">AGENT_TOKEN</span><span class="p p-Indicator">,</span><span class="nt"> secretRef</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">{</span><span class="nt"> name</span><span class="p">:</span><span class="w"> </span><span class="nv">agent-creds</span><span class="p p-Indicator">,</span><span class="nt"> key</span><span class="p">:</span><span class="w"> </span><span class="nv">TOKEN</span><span class="w"> </span><span class="p p-Indicator">}</span><span class="w"> </span><span class="p p-Indicator">}</span>
@@ -2008,6 +2030,15 @@ map):</p>
 </code></pre></div>
 <p><code>spec.secrets[].as</code> declared but unreferenced in either bag → Normal
 Event <code>reason=UnusedSecretRef</code> (advisory, not a failure).</p>
+<h2 id="forwarding-client-headers">Forwarding client headers<a class="headerlink" href="#forwarding-client-headers" title="Permanent link">&para;</a></h2>
+<p><code>static_headers</code> sends fixed values. <code>extra_headers</code> is a list of header names
+that LiteLLM forwards from the client's request, for an agent that checks the
+caller's own token:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">spec</span><span class="p">:</span>
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">params</span><span class="p">:</span>
+<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nt">extra_headers</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">authorization</span><span class="p p-Indicator">]</span>
+</code></pre></div>
+<p>Any other shape is rejected by LiteLLM and shows in the <code>Ready</code> condition.</p>
 <h2 id="projectionoverride-collisions-4">ProjectionOverride collisions (4)<a class="headerlink" href="#projectionoverride-collisions-4" title="Permanent link">&para;</a></h2>
 <p>The operator stamps four structural keys on top of user input. Each
 collision emits a Warning Event keyed by the offending field — at
@@ -2047,9 +2078,9 @@ most one per reconcile pass per key:</p>
 / <code>spec.agentCard</code> — let the operator stamp them.</p>
 <h2 id="access-group-tags">Access-group tags<a class="headerlink" href="#access-group-tags" title="Permanent link">&para;</a></h2>
 <p>Use <code>access_groups</code> as the alias of <code>agent_access_groups</code> in <code>spec.params</code>:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">spec</span><span class="p">:</span>
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">params</span><span class="p">:</span>
-<a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="nt">access_groups</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"agents"</span><span class="p p-Indicator">]</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nt">spec</span><span class="p">:</span>
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="w">  </span><span class="nt">params</span><span class="p">:</span>
+<a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="w">    </span><span class="nt">access_groups</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"agents"</span><span class="p p-Indicator">]</span>
 </code></pre></div>
 <p>The operator forwards the selected tags as <code>agent_access_groups</code>. Teams reach
 tagged agents through <code>LiteLLMAccessGroup.spec.agentGroups</code>, attached to a
@@ -2090,7 +2121,7 @@ Clients call the CR name (<code>agent.support-triage</code>); calling
 <p>The operator does not ship the provider that speaks A2A — it only names it.
 <code>A2A_MODEL_PROVIDER</code> (default <code>a2a1</code>) must match a provider your LiteLLM
 deployment can actually route:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>kubectl<span class="w"> </span><span class="nb">set</span><span class="w"> </span>env<span class="w"> </span>-n<span class="w"> </span>litellm-system<span class="w"> </span>deploy/alitellm-operator<span class="w"> </span><span class="nv">A2A_MODEL_PROVIDER</span><span class="o">=</span>a2a1
+<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>kubectl<span class="w"> </span><span class="nb">set</span><span class="w"> </span>env<span class="w"> </span>-n<span class="w"> </span>litellm-system<span class="w"> </span>deploy/alitellm-operator<span class="w"> </span><span class="nv">A2A_MODEL_PROVIDER</span><span class="o">=</span>a2a1
 </code></pre></div>
 <p>LiteLLM ships a built-in <code>a2a/</code> model prefix, but on 1.99.1 it is unusable for
 agents that need auth or speak A2A 1.0: it re-resolves the agent through an
@@ -2100,11 +2131,11 @@ to A2A 0.3. Deployments therefore register their own handler via
 upstream later fixes the built-in route, switch the env var to <code>a2a</code> — no new
 operator image.</p>
 <h2 id="status-what-to-read">Status: what to read<a class="headerlink" href="#status-what-to-read" title="Permanent link">&para;</a></h2>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>a2a<span class="w"> </span>vendor-research-agent<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.status.lastRendered}{"\n"}'</span>
-<a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="c1"># {"agentCardKeys":["description","name","version"],"agentID":"&lt;uuid&gt;","at":"...","hash":"abc...","paramsKeys":["timeout"]}</span>
-<a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a>
-<a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a>kubectl<span class="w"> </span>get<span class="w"> </span>a2a<span class="w"> </span>vendor-research-agent<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.status.conditions[?(@.type=="Ready")]}{"\n"}'</span>
-<a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="c1"># {"type":"Ready","status":"True","reason":"Synced"}</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>a2a<span class="w"> </span>vendor-research-agent<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.status.lastRendered}{"\n"}'</span>
+<a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="c1"># {"agentCardKeys":["description","name","version"],"agentID":"&lt;uuid&gt;","at":"...","hash":"abc...","paramsKeys":["timeout"]}</span>
+<a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a>
+<a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>kubectl<span class="w"> </span>get<span class="w"> </span>a2a<span class="w"> </span>vendor-research-agent<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.status.conditions[?(@.type=="Ready")]}{"\n"}'</span>
+<a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a><span class="c1"># {"type":"Ready","status":"True","reason":"Synced"}</span>
 </code></pre></div>
 <p><code>Ready=False</code> reasons:</p>
 <ul>
