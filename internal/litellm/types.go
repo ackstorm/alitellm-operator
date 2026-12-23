@@ -355,7 +355,7 @@ type AgentConfig struct {
 	SessionTPMLimit  *int           `json:"session_tpm_limit,omitempty"`
 	SessionRPMLimit  *int           `json:"session_rpm_limit,omitempty"`
 	StaticHeaders    map[string]any `json:"static_headers,omitempty"`
-	ExtraHeaders     map[string]any `json:"extra_headers,omitempty"`
+	ExtraHeaders     any            `json:"extra_headers,omitempty"` // list of client header names; LiteLLM rejects other shapes
 	// AgentAccessGroups tags the agent into LiteLLM agent access groups
 	// (LiteLLM_AgentsTable.agent_access_groups). Requires the gitops
 	// patch_agent_access_groups.py startup patch on LiteLLM v1.102.0; an

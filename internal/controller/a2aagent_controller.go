@@ -667,11 +667,7 @@ func buildAgentConfigFromMerged(mergedBody map[string]any, agentName string, age
 			cfg.StaticHeaders = m
 		}
 	}
-	if v, ok := mergedBody["extra_headers"]; ok {
-		if m, ok2 := v.(map[string]any); ok2 {
-			cfg.ExtraHeaders = m
-		}
-	}
+	cfg.ExtraHeaders = mergedBody["extra_headers"]
 	if v, ok := mergedBody["object_permission"]; ok {
 		if m, ok2 := v.(map[string]any); ok2 {
 			cfg.ObjectPermission = m
